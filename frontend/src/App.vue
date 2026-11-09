@@ -8,7 +8,7 @@
           </span>
           <span class="brand-copy">
             <span class="brand-name">DataEye</span>
-            <span class="brand-product">TDM CONSOLE</span>
+            <span class="brand-product">TDM 测试平台</span>
           </span>
         </div>
         <button class="sidebar-toggle" @click="sidebarCollapsed = !sidebarCollapsed" :aria-label="sidebarCollapsed ? '展开导航' : '收起导航'">
