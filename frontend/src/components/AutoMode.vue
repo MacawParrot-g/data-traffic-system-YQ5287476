@@ -970,6 +970,7 @@ import {
 } from '../api/index.js'
 import { renderQRToCanvas } from '../utils/qrcode.js'
 import { useAppStatus } from '../utils/useAppStatus.js'
+import { hasRecentAttributionEvent } from '../utils/attribTimeRecheck.js'
 const emit = defineEmits(['error'])
 const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } = useAppStatus()
 // const exceptionOptions = ['正常','iOS16闪退','iOS13/14/16均闪退','需要iOS18以上','地区不支持','硬件版本过低','超过10分钟0上报','越狱检测','其他','验证已解决','测试']
@@ -1347,7 +1348,15 @@ async function queryEvent() {
           newCurrentTargetNum.value = newCurrent
           form.exception_type = '正常'
         } else {
-          eventResult.value = 'no_event'
+          // currentTargetNum 未变化本应判为“无事件”，但若四个归因接口存在 createTime
+          // 与本机时间误差一小时以内的记录，说明是刚产生的事件，改判为“有事件 · 正常”
+          if (hasRecentAttributionEvent(attrResults)) {
+            eventResult.value = 'has_event'
+            newCurrentTargetNum.value = newCurrent
+            form.exception_type = '正常'
+          } else {
+            eventResult.value = 'no_event'
+          }
         }
       } else {
         newCurrentTargetNum.value = newCurrent

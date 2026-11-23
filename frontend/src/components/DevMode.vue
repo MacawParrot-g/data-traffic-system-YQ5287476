@@ -523,6 +523,7 @@ import {
 } from '../api/index.js'
 import { useAppStatus } from '../utils/useAppStatus.js'
 import { generateCurrentTimestamp, trimApplyTime, toStorageDate } from '../utils/date.js'
+import { hasRecentAttributionEvent } from '../utils/attribTimeRecheck.js'
 import DevGuide from './DevGuide.vue'
 const { taskStatus, statusInfo, setTaskStatus, resetTaskStatus } = useAppStatus()
 const emit = defineEmits(['error', 'record-saved'])
@@ -902,7 +903,15 @@ async function queryEvent() {
           eventResult.value = 'has_event'
           newCurrentTargetNum.value = newCurrent
         } else {
-          eventResult.value = 'no_event'
+          // currentTargetNum 未变化时，若四个归因接口存在 createTime 与本机时间误差一小时以内的记录，
+          // 说明其实是刚产生的事件，改判为“有事件 · 正常”；否则保持“无事件”
+          if (hasRecentAttributionEvent(attrResults)) {
+            eventResult.value = 'has_event'
+            newCurrentTargetNum.value = newCurrent
+            form.exception_type = '正常'
+          } else {
+            eventResult.value = 'no_event'
+          }
         }
       } else {
         newCurrentTargetNum.value = newCurrent
