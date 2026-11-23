@@ -93,14 +93,16 @@ public class DatabaseController {
             @RequestParam(required = false) String ascribe,
             @RequestParam(required = false, defaultValue = "false") boolean frozen,
             @RequestParam(required = false) String recorder,
+            @RequestParam(required = false) String bundleId,
+            @RequestParam(required = false) String remark,
             @RequestParam(required = false) String dateFrom,
             @RequestParam(required = false) String dateTo,
             @RequestParam(required = false, defaultValue = "1") int page,
             @RequestParam(required = false, defaultValue = "15") int size) {
         try {
-            return databaseService.queryByPage(ascribe, frozen, recorder, dateFrom, dateTo, page, size);
+            return databaseService.queryByPage(ascribe, frozen, recorder, bundleId, remark, dateFrom, dateTo, page, size);
         } catch (Exception e) {
-            log.error("分页查询异常 | ascribe={} | recorder={} | dateFrom={} | dateTo={} | page={}", ascribe, recorder, dateFrom, dateTo, page, e);
+            log.error("分页查询异常 | ascribe={} | recorder={} | bundleId={} | remark={} | dateFrom={} | dateTo={} | page={}", ascribe, recorder, bundleId, remark, dateFrom, dateTo, page, e);
             return Result.fail("查询失败：" + e.getMessage());
         }
     }

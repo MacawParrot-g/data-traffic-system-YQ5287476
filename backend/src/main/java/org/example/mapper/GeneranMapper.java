@@ -349,12 +349,16 @@ public interface GeneranMapper extends BaseMapper<TestStatic> {
             "<if test='ascribe != null and ascribe != \"\"'> AND ascribe = #{ascribe}</if>" +
             "<if test='frozenOnly'> AND remark LIKE '%已冻结%'</if>" +
             "<if test='recorder != null and recorder != \"\"'> AND recorder LIKE CONCAT('%', #{recorder}, '%')</if>" +
+            "<if test='bundleId != null and bundleId != \"\"'> AND bundleId = #{bundleId}</if>" +
+            "<if test='remark != null and remark != \"\"'> AND remark LIKE CONCAT('%', #{remark}, '%')</if>" +
             "<if test='dateFrom != null and dateFrom != \"\"'> AND STR_TO_DATE(CASE WHEN INSTR(record_data, '/') > 0 THEN REPLACE(record_data, '/', '-') ELSE LEFT(record_data, 10) END, '%Y-%m-%d') &gt;= STR_TO_DATE(CASE WHEN INSTR(#{dateFrom}, '/') > 0 THEN REPLACE(#{dateFrom}, '/', '-') ELSE LEFT(#{dateFrom}, 10) END, '%Y-%m-%d')</if>" +
             "<if test='dateTo != null and dateTo != \"\"'> AND STR_TO_DATE(CASE WHEN INSTR(record_data, '/') > 0 THEN REPLACE(record_data, '/', '-') ELSE LEFT(record_data, 10) END, '%Y-%m-%d') &lt;= STR_TO_DATE(CASE WHEN INSTR(#{dateTo}, '/') > 0 THEN REPLACE(#{dateTo}, '/', '-') ELSE LEFT(#{dateTo}, 10) END, '%Y-%m-%d')</if>" +
             "</script>")
     long countByConditionWithDate(@Param("ascribe") String ascribe,
                                   @Param("frozenOnly") boolean frozenOnly,
                                   @Param("recorder") String recorder,
+                                  @Param("bundleId") String bundleId,
+                                  @Param("remark") String remark,
                                   @Param("dateFrom") String dateFrom,
                                   @Param("dateTo") String dateTo);
 
@@ -364,6 +368,8 @@ public interface GeneranMapper extends BaseMapper<TestStatic> {
             "<if test='ascribe != null and ascribe != \"\"'> AND ascribe = #{ascribe}</if>" +
             "<if test='frozenOnly'> AND remark LIKE '%已冻结%'</if>" +
             "<if test='recorder != null and recorder != \"\"'> AND recorder LIKE CONCAT('%', #{recorder}, '%')</if>" +
+            "<if test='bundleId != null and bundleId != \"\"'> AND bundleId = #{bundleId}</if>" +
+            "<if test='remark != null and remark != \"\"'> AND remark LIKE CONCAT('%', #{remark}, '%')</if>" +
             "<if test='dateFrom != null and dateFrom != \"\"'> AND STR_TO_DATE(CASE WHEN INSTR(record_data, '/') > 0 THEN REPLACE(record_data, '/', '-') ELSE LEFT(record_data, 10) END, '%Y-%m-%d') &gt;= STR_TO_DATE(CASE WHEN INSTR(#{dateFrom}, '/') > 0 THEN REPLACE(#{dateFrom}, '/', '-') ELSE LEFT(#{dateFrom}, 10) END, '%Y-%m-%d')</if>" +
             "<if test='dateTo != null and dateTo != \"\"'> AND STR_TO_DATE(CASE WHEN INSTR(record_data, '/') > 0 THEN REPLACE(record_data, '/', '-') ELSE LEFT(record_data, 10) END, '%Y-%m-%d') &lt;= STR_TO_DATE(CASE WHEN INSTR(#{dateTo}, '/') > 0 THEN REPLACE(#{dateTo}, '/', '-') ELSE LEFT(#{dateTo}, 10) END, '%Y-%m-%d')</if>" +
             " ORDER BY record_data DESC, URL" +
@@ -372,6 +378,8 @@ public interface GeneranMapper extends BaseMapper<TestStatic> {
     List<TestStatic> selectByConditionPagedWithDate(@Param("ascribe") String ascribe,
                                                     @Param("frozenOnly") boolean frozenOnly,
                                                     @Param("recorder") String recorder,
+                                                    @Param("bundleId") String bundleId,
+                                                    @Param("remark") String remark,
                                                     @Param("dateFrom") String dateFrom,
                                                     @Param("dateTo") String dateTo,
                                                     @Param("size") int size,

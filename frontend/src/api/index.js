@@ -412,13 +412,15 @@ export function terminalExec(command) {
     }, 120000).then(safeJson)
 }
 
-export function fetchRecordList(ascribe, frozen, page = 1, size = 15, recorder = '', dateFrom = '', dateTo = '') {
+export function fetchRecordList(ascribe, frozen, page = 1, size = 15, recorder = '', bundleId = '', remark = '', dateFrom = '', dateTo = '') {
     const params = new URLSearchParams()
     params.append('page', page)
     params.append('size', size)
     if (ascribe) params.append('ascribe', ascribe)
     if (frozen) params.append('frozen', 'true')
     if (recorder) params.append('recorder', recorder)
+    if (bundleId) params.append('bundleId', bundleId)
+    if (remark) params.append('remark', remark)
     if (dateFrom) params.append('dateFrom', dateFrom)
     if (dateTo) params.append('dateTo', dateTo)
     return fetchWithTimeout('/api/record/list?' + params.toString(), {}, 30000).then(safeJson)
