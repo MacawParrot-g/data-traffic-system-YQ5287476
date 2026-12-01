@@ -105,10 +105,10 @@ async function handleConfirm() {
   overflow-y: auto;
   color: var(--text-primary);
   text-align: left;
-  background: linear-gradient(145deg, rgba(255,255,255,0.96), rgba(250,246,238,0.9));
-  border: 1px solid rgba(255,255,255,0.82);
+  background: var(--card-grad);
+  border: 1px solid var(--brd-white);
   border-radius: 20px;
-  box-shadow: inset 0 1px 0 #fff, var(--shadow-lg);
+  box-shadow: inset 0 1px 0 var(--inset-hi), var(--shadow-lg);
   backdrop-filter: blur(26px) saturate(140%);
   -webkit-backdrop-filter: blur(26px) saturate(140%);
   animation: pcd-pop 260ms cubic-bezier(.22,.61,.36,1) both;
@@ -122,7 +122,7 @@ async function handleConfirm() {
   margin: 3px 0 12px;
   padding: 9px 11px;
   color: var(--text-primary);
-  background: rgba(255,255,255,0.78);
+  background: var(--surf-trans-m);
   border: 1px solid var(--border-color);
   border-radius: 9px;
   outline: none;
@@ -150,7 +150,7 @@ async function handleConfirm() {
 .pcd-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: var(--shadow-md); }
 .pcd-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .pcd-btn-primary { color: #fff; background: var(--danger); border-color: var(--danger); }
-.pcd-btn-ghost { color: var(--text-secondary); background: rgba(255,255,255,0.72); border-color: var(--border-color); }
+.pcd-btn-ghost { color: var(--text-secondary); background: var(--surf-trans-m); border-color: var(--border-color); }
 @media (max-width: 480px) {
   .pcd-overlay { align-items: flex-start; padding: 14px; }
   .pcd-box { max-height: calc(100dvh - 28px); margin: auto 0; padding: 20px; border-radius: 17px; }

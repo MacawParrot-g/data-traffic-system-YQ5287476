@@ -186,11 +186,11 @@ onUnmounted(() => {
   cursor: pointer;
   font-size: 12px;
   font-weight: 650;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.2), 0 7px 18px rgba(201,106,69,0.15);
+  box-shadow: inset 0 1px 0 var(--inset-hi), 0 7px 18px rgba(201,106,69,0.15);
   transition: transform var(--transition, 180ms ease), box-shadow var(--transition, 180ms ease);
 }
 .nc-refresh-btn svg { width: 15px; height: 15px; }
-.nc-refresh-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255,255,255,0.24), 0 10px 24px rgba(201,106,69,0.22); }
+.nc-refresh-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: inset 0 1px 0 var(--inset-hi), 0 10px 24px rgba(201,106,69,0.22); }
 .nc-refresh-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 
 .nc-empty {
@@ -203,9 +203,9 @@ onUnmounted(() => {
   text-align: center;
   border: 1px dashed var(--brd-2);
   border-radius: var(--radius-lg);
-  background: rgba(255,255,255,0.46);
+  background: var(--surf-trans-l);
 }
-.nc-empty-icon { display: grid; place-items: center; width: 66px; height: 66px; margin-bottom: 18px; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--brd-7); border-radius: 20px; box-shadow: inset 0 1px 0 #fff; }
+.nc-empty-icon { display: grid; place-items: center; width: 66px; height: 66px; margin-bottom: 18px; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--brd-7); border-radius: 20px; box-shadow: inset 0 1px 0 var(--inset-hi); }
 .nc-empty-icon svg { width: 34px; height: 34px; }
 .nc-empty-title { margin-bottom: 6px; color: var(--text-primary); font-size: 16px; font-weight: 700; }
 .nc-empty-text { color: var(--text-secondary); font-size: 12px; }
@@ -225,8 +225,8 @@ onUnmounted(() => {
   padding: 19px 18px 18px 22px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
-  background: rgba(255,255,255,0.88);
-  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255,255,255,0.9);
+  background: var(--surf-trans-h);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--inset-hi);
   overflow: hidden;
   transition: transform var(--transition, 180ms ease), border-color var(--transition, 180ms ease), box-shadow var(--transition, 180ms ease);
 }
@@ -235,7 +235,7 @@ onUnmounted(() => {
 .nc-item.nc-info { --nc-type: var(--info); --nc-type-soft: var(--info-soft); }
 .nc-item.nc-warn { --nc-type: var(--warning); --nc-type-soft: var(--warning-soft); }
 .nc-item.nc-emergency { --nc-type: var(--danger); --nc-type-soft: var(--danger-soft); }
-.nc-item:hover { transform: translateY(-1px); border-color: var(--brd-2); box-shadow: var(--shadow-md), inset 0 1px 0 #fff; }
+.nc-item:hover { transform: translateY(-1px); border-color: var(--brd-2); box-shadow: var(--shadow-md), inset 0 1px 0 var(--inset-hi); }
 .nc-item.nc-expired { opacity: 0.58; }
 .nc-item-left { position: relative; z-index: 1; flex: 1; min-width: 0; }
 .nc-item-top { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
@@ -256,7 +256,7 @@ onUnmounted(() => {
 .nc-expire-label { color: var(--success); font-size: 9px; line-height: 1.4; font-weight: 650; overflow-wrap: anywhere; }
 .nc-item-expire.nc-expired-tag { background: var(--danger-soft); border-color: var(--brd-8); }
 .nc-item-expire.nc-expired-tag .nc-expire-icon, .nc-item-expire.nc-expired-tag .nc-expire-label { color: var(--danger); }
-.nc-del-btn { position: relative; z-index: 1; display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 30px; padding: 6px; color: #b3a892; background: rgba(255,255,255,0.55); border: 1px solid transparent; border-radius: 8px; cursor: pointer; transition: color var(--transition, 180ms ease), background var(--transition, 180ms ease), border-color var(--transition, 180ms ease); }
+.nc-del-btn { position: relative; z-index: 1; display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 30px; padding: 6px; color: #b3a892; background: var(--surf-trans-l); border: 1px solid transparent; border-radius: 8px; cursor: pointer; transition: color var(--transition, 180ms ease), background var(--transition, 180ms ease), border-color var(--transition, 180ms ease); }
 .nc-del-btn svg { width: 16px; height: 16px; }
 .nc-del-btn:hover { color: var(--danger); background: var(--danger-soft); border-color: var(--brd-8); }
 

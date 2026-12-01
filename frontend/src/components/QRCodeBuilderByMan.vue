@@ -105,7 +105,7 @@ watch([inputText, qrSize], () => { renderQR() })
 .builder-kicker { display: block; margin-bottom: 5px; color: var(--accent); font-family: var(--font-mono); font-size: 9px; line-height: 1.5; font-weight: 700; letter-spacing: 1.25px; }
 .builder-header h2 { margin: 0; color: var(--text-primary); font-size: 20px; line-height: 1.4; font-weight: 750; letter-spacing: -0.35px; }
 .builder-header p { margin: 5px 0 0; color: var(--text-secondary); font-size: 11px; line-height: 1.7; }
-.builder-badge { flex: none; padding: 6px 9px; color: var(--text-tertiary); background: rgba(255,255,255,0.6); border: 1px solid var(--border-color); border-radius: 7px; font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.65px; }
+.builder-badge { flex: none; padding: 6px 9px; color: var(--text-tertiary); background: var(--surf-trans-l); border: 1px solid var(--border-color); border-radius: 7px; font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.65px; }
 .builder-workspace { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(320px, 1.1fr); overflow: hidden; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
 .builder-controls { min-width: 0; padding: 20px; border-right: 1px solid var(--border-color); }
 .control-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
@@ -130,7 +130,7 @@ watch([inputText, qrSize], () => { renderQR() })
   transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }
 .input-section textarea::placeholder { color: var(--text-tertiary); font-family: var(--font-sans); }
-.input-section textarea:focus, .size-control input:focus { background: #fff; border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
+.input-section textarea:focus, .size-control input:focus { background: var(--surf-white); border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
 .field-hint { margin-top: 6px; color: var(--text-tertiary); font-size: 9px; line-height: 1.6; }
 .size-section { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 12px; padding-top: 15px; border-top: 1px solid var(--border-color); }
 .size-section > label { grid-column: 1 / -1; margin: 0; }
@@ -145,10 +145,10 @@ watch([inputText, qrSize], () => { renderQR() })
 .preview-status i { width: 5px; height: 5px; background: var(--accent); border-radius: 50%; box-shadow: 0 0 0 3px rgba(201,106,69,0.09); }
 .preview-stage { display: grid; place-items: center; min-height: 330px; padding: 20px; overflow: hidden; background-color: var(--surf-2); background-image: linear-gradient(rgba(201,106,69,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(201,106,69,0.035) 1px, transparent 1px); background-size: 20px 20px; border: 1px solid var(--border-color); border-radius: 14px; }
 .qr-preview { display: flex; justify-content: center; width: 100%; min-width: 0; }
-.qr-preview canvas { display: block; max-width: 100%; height: auto; padding: 10px; background: #fff; border: 1px solid var(--brd-1); border-radius: 13px; box-shadow: 0 12px 30px rgba(70,55,35,0.08), inset 0 1px 0 #fff; }
+.qr-preview canvas { display: block; max-width: 100%; height: auto; padding: 10px; background: var(--surf-white); border: 1px solid var(--brd-1); border-radius: 13px; box-shadow: 0 12px 30px rgba(70,55,35,0.08), inset 0 1px 0 var(--inset-hi); }
 .qr-placeholder { display: flex; flex-direction: column; align-items: center; padding: 28px 12px; text-align: center; }
 .placeholder-grid { display: grid; grid-template-columns: repeat(2, 25px); grid-template-rows: repeat(2, 25px); gap: 5px; margin-bottom: 16px; padding: 9px; background: var(--accent-soft); border: 1px solid var(--brd-3); border-radius: 13px; transform: rotate(3deg); }
-.placeholder-grid i { border: 2px solid #dcb69a; border-radius: 3px; }
+.placeholder-grid i { border: 2px solid var(--brd-warm); border-radius: 3px; }
 .placeholder-grid i:nth-child(2), .placeholder-grid i:nth-child(3) { border-style: dotted; opacity: 0.65; }
 .qr-placeholder p { margin: 0 0 5px; color: var(--text-secondary); font-size: 11px; font-weight: 600; }
 .qr-placeholder > span:last-child { color: var(--text-tertiary); font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.6px; }

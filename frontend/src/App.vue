@@ -560,6 +560,17 @@ async function fetchTodayCount() {
   --shell-sidebar-bg1:#d17a4f; --shell-sidebar-bg2:#a8492a; --shell-sidebar-border:#94411f;
   --shell-header-bg:rgba(251,250,245,0.8); --shell-header-border:rgba(214,204,188,0.75);
   --shell-content-bg:transparent; --glass-blur:0px;
+  /* 扩展表面/边框/高光线 */
+  --surf-white:#fff; --surf-cream:#faf9f5; --surf-beige:#f1f0ee; --surf-warm:#f1e3d5;
+  --surf-tint-danger:#fff6f5; --surf-tint-warn:#fff9ea; --surf-tint-info:#fff4eb;
+  --surf-trans-l:rgba(255,255,255,0.6); --surf-trans-m:rgba(255,255,255,0.72);
+  --surf-trans-h:rgba(255,255,255,0.85); --surf-trans-x:rgba(255,255,255,0.96);
+  --brd-light:#e5e1da; --brd-warm:#e6d2aa; --brd-danger:#f0d8d4; --brd-info:#d7e4ee;
+  --brd-white:rgba(255,255,255,0.82);
+  --inset-hi:rgba(255,255,255,0.95); --focus-ring:rgba(255,255,255,0.8);
+  --card-grad:linear-gradient(145deg, rgba(255,255,255,0.96), rgba(250,246,238,0.92));
+  --card-grad-alt:linear-gradient(125deg, rgba(255,255,255,0.88), rgba(248,252,250,0.7));
+  --card-grad-warm:linear-gradient(135deg, rgba(248,233,223,0.9), rgba(255,255,255,0.85));
 }
 
 /* ============================ 暗黑主题 ============================ */
@@ -595,6 +606,17 @@ async function fetchTodayCount() {
   --shell-sidebar-bg1:#26262e; --shell-sidebar-bg2:#17171c; --shell-sidebar-border:#0f0f13;
   --shell-header-bg:rgba(22,22,27,0.82); --shell-header-border:rgba(60,60,72,0.7);
   --shell-content-bg:radial-gradient(circle at 100% 0%, rgba(209,121,79,0.06), transparent 30%), linear-gradient(180deg, rgba(255,255,255,0.02), transparent 240px);
+  /* 扩展表面/边框/高光线 (dark) */
+  --surf-white:#252530; --surf-cream:#1e1e26; --surf-beige:#28282f; --surf-warm:#2a2628;
+  --surf-tint-danger:rgba(200,60,60,0.12); --surf-tint-warn:rgba(200,160,60,0.12); --surf-tint-info:rgba(200,120,60,0.12);
+  --surf-trans-l:rgba(255,255,255,0.05); --surf-trans-m:rgba(255,255,255,0.07);
+  --surf-trans-h:rgba(255,255,255,0.09); --surf-trans-x:rgba(255,255,255,0.12);
+  --brd-light:#3a3a45; --brd-warm:#453d30; --brd-danger:rgba(200,80,80,0.3); --brd-info:rgba(80,130,200,0.3);
+  --brd-white:rgba(255,255,255,0.08);
+  --inset-hi:rgba(255,255,255,0.04); --focus-ring:rgba(255,255,255,0.08);
+  --card-grad:linear-gradient(145deg, #2a2a35, #22222c);
+  --card-grad-alt:linear-gradient(125deg, #252530, #1e2426);
+  --card-grad-warm:linear-gradient(135deg, #2a2622, #252530);
 }
 
 /* ========================= 液态玻璃主题 ========================= */
@@ -637,6 +659,19 @@ async function fetchTodayCount() {
   --shell-header-bg:rgba(255,255,255,0.4); --shell-header-border:rgba(255,255,255,0.5);
   --shell-content-bg:radial-gradient(circle at 15% 10%, rgba(255,255,255,0.6), transparent 40%), radial-gradient(circle at 85% 90%, rgba(180,200,230,0.5), transparent 45%), linear-gradient(160deg, #e6ecf5 0%, #d3dded 60%, #c9d6ea 100%);
   --glass-blur:18px;
+  /* 扩展表面/边框/高光线 (glass) */
+  --surf-white:rgba(255,255,255,0.85); --surf-cream:rgba(255,255,255,0.72);
+  --surf-beige:rgba(255,255,255,0.55); --surf-warm:rgba(255,245,230,0.55);
+  --surf-tint-danger:rgba(255,225,220,0.6); --surf-tint-warn:rgba(255,245,210,0.6); --surf-tint-info:rgba(255,235,215,0.6);
+  --surf-trans-l:rgba(255,255,255,0.55); --surf-trans-m:rgba(255,255,255,0.72);
+  --surf-trans-h:rgba(255,255,255,0.85); --surf-trans-x:rgba(255,255,255,0.95);
+  --brd-light:rgba(255,255,255,0.55); --brd-warm:rgba(255,240,210,0.55);
+  --brd-danger:rgba(255,210,200,0.55); --brd-info:rgba(210,235,255,0.55);
+  --brd-white:rgba(255,255,255,0.82);
+  --inset-hi:rgba(255,255,255,0.85); --focus-ring:rgba(255,255,255,0.6);
+  --card-grad:linear-gradient(145deg, rgba(255,255,255,0.82), rgba(245,248,255,0.65));
+  --card-grad-alt:linear-gradient(125deg, rgba(255,255,255,0.75), rgba(240,250,248,0.55));
+  --card-grad-warm:linear-gradient(135deg, rgba(255,245,230,0.72), rgba(255,255,255,0.65));
 }
 
 /* ---------- 外壳（App.vue 自身硬编码色）在暗色/玻璃下的覆盖 ---------- */

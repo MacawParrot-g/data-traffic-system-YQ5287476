@@ -135,7 +135,7 @@ const { currentTheme, themes, meta, setTheme } = useTheme()
   height: 30px;
   padding: 0 12px;
 }
-.pv-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.7); }
+.pv-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--surf-trans-m); }
 .pv-body { padding: 12px; display: flex; flex-direction: column; gap: 9px; }
 .pv-card { height: 26px; border-radius: 7px; }
 .pv-card-lg { width: 82%; }
@@ -149,9 +149,9 @@ const { currentTheme, themes, meta, setTheme } = useTheme()
 .pv-tenjin { background: #6b4fa6; }
 
 /* 经典预览 */
-.preview-classic { background: #faf9f5; }
+.preview-classic { background: var(--surf-cream); }
 .preview-classic .pv-nav { background: linear-gradient(120deg, #d17a4f, #c15b34); }
-.preview-classic .pv-card { background: #fffdf6; border: 1px solid #e6ddcb; }
+.preview-classic .pv-card { background: var(--surf-warm); border: 1px solid var(--brd-light); }
 
 /* 液态玻璃预览 */
 .preview-glass {
@@ -159,8 +159,8 @@ const { currentTheme, themes, meta, setTheme } = useTheme()
     radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.8), transparent 45%),
     linear-gradient(160deg, #e6ecf5, #c9d6ea);
 }
-.preview-glass .pv-nav { background: rgba(255, 255, 255, 0.35); backdrop-filter: blur(6px); }
-.preview-glass .pv-card { background: rgba(255, 255, 255, 0.55); border: 1px solid rgba(255, 255, 255, 0.7); backdrop-filter: blur(4px); }
+.preview-glass .pv-nav { background: var(--surf-trans-l); backdrop-filter: blur(6px); }
+.preview-glass .pv-card { background: var(--surf-trans-l); border: 1px solid var(--brd-white); backdrop-filter: blur(4px); }
 
 /* 暗黑预览 */
 .preview-dark { background: #151519; }
