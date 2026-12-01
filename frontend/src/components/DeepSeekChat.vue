@@ -814,7 +814,7 @@ onUnmounted(() => {
   overflow-x: hidden;
   overscroll-behavior: contain;
   background-color: var(--surf-trans-h);
-  background-image: linear-gradient(rgba(201,106,69,0.018) 1px, transparent 1px), linear-gradient(90deg, rgba(201,106,69,0.018) 1px, transparent 1px);
+  background-image: linear-gradient(var(--accent-grid) 1px, transparent 1px), linear-gradient(90deg, var(--accent-grid) 1px, transparent 1px);
   background-size: 28px 28px;
   border: 1px solid var(--surf-8);
   border-radius: 12px;

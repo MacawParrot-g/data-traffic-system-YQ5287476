@@ -270,7 +270,7 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
 .btn-action { min-height: 38px; padding: 8px 17px; font-size: 12px; }
 .btn-action:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
 .btn-create, .btn-submit { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: #fff; box-shadow: 0 7px 18px rgba(201,106,69,0.17), inset 0 1px 0 var(--inset-hi); }
-.btn-create:hover, .btn-submit:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(201,106,69,0.24); }
+.btn-create:hover, .btn-submit:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 24px var(--accent-glow); }
 .btn-refresh-task { border-color: var(--border-color); background: var(--surf-trans-h); color: var(--text-secondary); }
 .btn-refresh-task:hover:not(:disabled) { border-color: var(--accent-light); color: var(--accent-strong); }
 .create-card { position: relative; margin-bottom: 20px; padding: 22px; overflow: hidden; border: 1px solid rgba(190,160,105,0.32); border-radius: var(--radius-lg); background: linear-gradient(130deg, rgba(255,255,255,0.91), rgba(248,233,223,0.67)); box-shadow: var(--glass-shadow, var(--shadow-md)); backdrop-filter: blur(20px); animation: reveal 240ms ease-out; }

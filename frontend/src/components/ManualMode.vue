@@ -231,7 +231,7 @@
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(201,106,69,0.1);
+  box-shadow: 0 0 0 3px var(--accent-glow);
 }
 .top-bar { margin-bottom: 14px; }
 .top-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
@@ -413,7 +413,7 @@
   overflow: hidden;
   text-align: center;
   background-color: var(--surf-trans-m);
-  background-image: linear-gradient(rgba(201,106,69,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(201,106,69,0.025) 1px, transparent 1px);
+  background-image: linear-gradient(var(--accent-grid) 1px, transparent 1px), linear-gradient(90deg, var(--accent-grid) 1px, transparent 1px);
   background-size: 24px 24px;
   border: 1px dashed var(--brd-2);
   border-radius: var(--radius-lg);

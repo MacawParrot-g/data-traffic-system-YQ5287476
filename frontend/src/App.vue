@@ -568,6 +568,7 @@ async function fetchTodayCount() {
   --brd-light:#e5e1da; --brd-warm:#e6d2aa; --brd-danger:#f0d8d4; --brd-info:#d7e4ee;
   --brd-white:rgba(255,255,255,0.82);
   --inset-hi:rgba(255,255,255,0.95); --focus-ring:rgba(255,255,255,0.8);
+  --accent-grid:rgba(201,106,69,0.025);
   --card-grad:linear-gradient(145deg, rgba(255,255,255,0.96), rgba(250,246,238,0.92));
   --card-grad-alt:linear-gradient(125deg, rgba(255,255,255,0.88), rgba(248,252,250,0.7));
   --card-grad-warm:linear-gradient(135deg, rgba(248,233,223,0.9), rgba(255,255,255,0.85));
@@ -579,8 +580,8 @@ async function fetchTodayCount() {
   --glass:rgba(32,32,42,0.72); --glass-strong:rgba(38,38,50,0.9);
   --text-primary:#e9e5db; --text-secondary:#b0aa9d; --text-tertiary:#857f73;
   --border-color:#33333d; --border-strong:#454550;
-  --accent:#d1794f; --accent-strong:#b5623c; --accent-light:#e08a5f; --accent-bright:#eaa077;
-  --accent-glow:rgba(209,121,79,0.24); --accent-soft:#2a221d; --cyan:#6fa0b5;
+  --accent:#e9e5db; --accent-strong:#ffffff; --accent-light:#f0ece3; --accent-bright:#ffffff;
+  --accent-glow:rgba(255,255,255,0.12); --accent-soft:rgba(255,255,255,0.08); --cyan:#6fa0b5;
   --success:#5fa06f; --success-soft:#22301f; --warning:#cf9a3a; --warning-soft:#2f2716;
   --danger:#d0685a; --danger-soft:#301d1a; --info:#6aa3c4; --info-soft:#1c2833;
   --sidebar-bg:#1b1b21;
@@ -605,7 +606,7 @@ async function fetchTodayCount() {
   --tx-danger:#e08a80; --tx-danger2:#e08a80; --tx-danger3:#e08a80; --tx-danger4:#e08a80; --tx-danger5:#e08a80;
   --shell-sidebar-bg1:#26262e; --shell-sidebar-bg2:#17171c; --shell-sidebar-border:#0f0f13;
   --shell-header-bg:rgba(22,22,27,0.82); --shell-header-border:rgba(60,60,72,0.7);
-  --shell-content-bg:radial-gradient(circle at 100% 0%, rgba(209,121,79,0.06), transparent 30%), linear-gradient(180deg, rgba(255,255,255,0.02), transparent 240px);
+  --shell-content-bg:radial-gradient(circle at 100% 0%, rgba(255,255,255,0.04), transparent 30%), linear-gradient(180deg, rgba(255,255,255,0.02), transparent 240px);
   /* 扩展表面/边框/高光线 (dark) */
   --surf-white:#252530; --surf-cream:#1e1e26; --surf-beige:#28282f; --surf-warm:#2a2628;
   --surf-tint-danger:rgba(200,60,60,0.12); --surf-tint-warn:rgba(200,160,60,0.12); --surf-tint-info:rgba(200,120,60,0.12);
@@ -614,6 +615,7 @@ async function fetchTodayCount() {
   --brd-light:#3a3a45; --brd-warm:#453d30; --brd-danger:rgba(200,80,80,0.3); --brd-info:rgba(80,130,200,0.3);
   --brd-white:rgba(255,255,255,0.08);
   --inset-hi:rgba(255,255,255,0.04); --focus-ring:rgba(255,255,255,0.08);
+  --accent-grid:rgba(255,255,255,0.03);
   --card-grad:linear-gradient(145deg, #2a2a35, #22222c);
   --card-grad-alt:linear-gradient(125deg, #252530, #1e2426);
   --card-grad-warm:linear-gradient(135deg, #2a2622, #252530);
@@ -625,8 +627,8 @@ async function fetchTodayCount() {
   --glass:rgba(255,255,255,0.45); --glass-strong:rgba(255,255,255,0.7);
   --text-primary:#26303d; --text-secondary:#556170; --text-tertiary:#8592a1;
   --border-color:rgba(255,255,255,0.55); --border-strong:rgba(255,255,255,0.8);
-  --accent:#c96a45; --accent-strong:#a85638; --accent-light:#e0875f; --accent-bright:#eda77f;
-  --accent-glow:rgba(201,106,69,0.16); --accent-soft:rgba(201,106,69,0.14); --cyan:#4e7f93;
+  --accent:#2a9d8f; --accent-strong:#1f7a6e; --accent-light:#40b8a8; --accent-bright:#5fd4c3;
+  --accent-glow:rgba(42,157,143,0.16); --accent-soft:rgba(42,157,143,0.14); --cyan:#4e7f93;
   --success:#3f7a58; --success-soft:rgba(63,122,88,0.16); --warning:#a9791f; --warning-soft:rgba(169,121,31,0.16);
   --danger:#c0564a; --danger-soft:rgba(192,86,74,0.15); --info:#4f7fa3; --info-soft:rgba(79,127,163,0.15);
   --sidebar-bg:rgba(120,140,170,0.55);
@@ -669,6 +671,7 @@ async function fetchTodayCount() {
   --brd-danger:rgba(255,210,200,0.55); --brd-info:rgba(210,235,255,0.55);
   --brd-white:rgba(255,255,255,0.82);
   --inset-hi:rgba(255,255,255,0.85); --focus-ring:rgba(255,255,255,0.6);
+  --accent-grid:rgba(42,157,143,0.025);
   --card-grad:linear-gradient(145deg, rgba(255,255,255,0.82), rgba(245,248,255,0.65));
   --card-grad-alt:linear-gradient(125deg, rgba(255,255,255,0.75), rgba(240,250,248,0.55));
   --card-grad-warm:linear-gradient(135deg, rgba(255,245,230,0.72), rgba(255,255,255,0.65));
@@ -692,9 +695,9 @@ async function fetchTodayCount() {
 :root[data-theme="glass"] .content-area { background: var(--shell-content-bg); }
 :root[data-theme="dark"] ::-webkit-scrollbar-thumb { background:#3a3a45; background-clip:padding-box; }
 :root[data-theme="dark"] ::-webkit-scrollbar-thumb:hover { background:#4a4a58; background-clip:padding-box; }
-:root[data-theme="dark"] ::selection { color:#151519; background:#e08a5f; }
-:root[data-theme="glass"] ::selection { color:#26303d; background:rgba(201,106,69,0.35); }
-:root[data-theme="dark"] .login-overlay { background: radial-gradient(circle at 22% 12%, rgba(209,121,79,0.14), transparent 46%), linear-gradient(165deg,#1a1a20 0%,#151519 55%,#101014 100%); }
+:root[data-theme="dark"] ::selection { color:#151519; background:#e9e5db; }
+:root[data-theme="glass"] ::selection { color:#26303d; background:rgba(42,157,143,0.35); }
+:root[data-theme="dark"] .login-overlay { background: radial-gradient(circle at 22% 12%, rgba(255,255,255,0.06), transparent 46%), linear-gradient(165deg,#1a1a20 0%,#151519 55%,#101014 100%); }
 :root[data-theme="glass"] .login-overlay { background: radial-gradient(circle at 22% 12%, rgba(255,255,255,0.7), transparent 46%), linear-gradient(165deg,#e6ecf5 0%,#d3dded 55%,#c9d6ea 100%); }
 
 /* ---------- 玻璃主题：给结构性容器加磨砂 ---------- */
@@ -924,7 +927,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   letter-spacing: -0.2px;
   transition: var(--transition);
 }
-  .nav-item.active .nav-icon { color: var(--accent-strong); background: rgba(255,255,255,0.92); border-color: rgba(255,255,255,0.95); }
+  .nav-item.active .nav-icon { color: var(--accent-strong); background: var(--surf-white); border-color: var(--brd-white); }
 .nav-icon-auto::before { content: 'AU'; }
 .nav-icon-manual::before { content: 'MN'; }
 .nav-icon-develop::before { content: 'DV'; }
@@ -1086,8 +1089,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   mask-image: radial-gradient(circle at 45% 50%, black, transparent 72%);
 }
 .login-ambient { position: absolute; z-index: -1; border-radius: 50%; filter: blur(10px); pointer-events: none; }
-.login-ambient-one { width: 620px; height: 620px; top: -300px; left: -180px; background: radial-gradient(circle, rgba(201,106,69,0.26), transparent 68%); }
-.login-ambient-two { width: 560px; height: 560px; right: -220px; bottom: -280px; background: radial-gradient(circle, rgba(224,135,95,0.24), transparent 68%); }
+.login-ambient-one { width: 620px; height: 620px; top: -300px; left: -180px; background: radial-gradient(circle, var(--accent-glow), transparent 68%); }
+.login-ambient-two { width: 560px; height: 560px; right: -220px; bottom: -280px; background: radial-gradient(circle, var(--accent-glow), transparent 68%); }
 .login-card {
   width: min(100%, 980px);
   min-height: 600px;
@@ -1178,10 +1181,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   font-weight: 600;
   transition: var(--transition);
   margin-top: 4px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 8px 20px rgba(201,106,69,0.28);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 8px 20px var(--accent-glow);
 }
 .login-btn svg { width: 18px; height: 18px; transition: transform var(--transition); }
-.login-btn:hover:not(:disabled) { transform: translateY(-1px); background: linear-gradient(120deg, var(--accent-strong), #8f4a2f); box-shadow: inset 0 1px 0 rgba(255,255,255,0.24), 0 12px 28px rgba(201,106,69,0.34); }
+.login-btn:hover:not(:disabled) { transform: translateY(-1px); background: linear-gradient(120deg, var(--accent-strong), var(--accent-strong)); box-shadow: inset 0 1px 0 rgba(255,255,255,0.24), 0 12px 28px var(--accent-glow); }
 .login-btn:hover:not(:disabled) svg { transform: translateX(3px); }
 .login-btn:active:not(:disabled) { transform: translateY(0); }
 .login-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }

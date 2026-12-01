@@ -458,7 +458,7 @@ const toc = [
   font-size: 12px; line-height: 1.9;
 }
 .guide-welcome::before { content: 'START HERE'; display: block; margin-bottom: 9px; color: var(--accent); font-size: 8px; line-height: 1.2; font-weight: 800; letter-spacing: 1.6px; }
-.guide-welcome::after { content: ''; position: absolute; width: 180px; height: 180px; right: -100px; top: -110px; border: 1px solid rgba(201,106,69,0.1); border-radius: 50%; box-shadow: 0 0 0 34px rgba(201,106,69,0.025); pointer-events: none; }
+.guide-welcome::after { content: ''; position: absolute; width: 180px; height: 180px; right: -100px; top: -110px; border: 1px solid rgba(201,106,69,0.1); border-radius: 50%; box-shadow: 0 0 0 34px var(--accent-grid); pointer-events: none; }
 .guide-welcome p { position: relative; z-index: 1; margin: 0 0 7px; }
 .guide-welcome p:last-child { margin-bottom: 0; }
 .guide-welcome strong { color: var(--text-primary); font-weight: 700; }

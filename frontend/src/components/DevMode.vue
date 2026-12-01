@@ -1467,7 +1467,7 @@ async function handleBatchImport() {
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(201,106,69,0.1);
+  box-shadow: 0 0 0 3px var(--accent-glow);
 }
 .top-bar { margin-bottom: 14px; }
 .top-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
@@ -1649,7 +1649,7 @@ async function handleBatchImport() {
   overflow: hidden;
   text-align: center;
   background-color: var(--surf-trans-m);
-  background-image: linear-gradient(rgba(201,106,69,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(201,106,69,0.025) 1px, transparent 1px);
+  background-image: linear-gradient(var(--accent-grid) 1px, transparent 1px), linear-gradient(90deg, var(--accent-grid) 1px, transparent 1px);
   background-size: 24px 24px;
   border: 1px dashed var(--brd-2);
   border-radius: var(--radius-lg);
@@ -2008,7 +2008,7 @@ async function handleBatchImport() {
 .gov-card-hd-left { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .gov-card-hd h3 { margin: 0; color: var(--text-primary); font-size: 12px; line-height: 1.6; font-weight: 700; overflow-wrap: anywhere; }
 .gov-icon { position: relative; display: inline-grid; place-items: center; flex: none; width: 27px; height: 27px; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--brd-3); border-radius: 8px; font-size: 0; }
-.gov-icon::before { content: ''; width: 10px; height: 10px; border: 1.5px solid currentColor; border-radius: 2px; box-shadow: inset 0 2px 0 rgba(201,106,69,0.12); }
+.gov-icon::before { content: ''; width: 10px; height: 10px; border: 1.5px solid currentColor; border-radius: 2px; box-shadow: inset 0 2px 0 var(--accent-glow); }
 .gov-badge { display: inline-flex; align-items: center; min-height: 22px; padding: 3px 8px; color: var(--accent-strong); background: var(--accent-soft); border: 1px solid var(--brd-light); border-radius: 999px; font-family: var(--font-mono); font-size: 8px; font-weight: 650; }
 .gov-card-bd { min-width: 0; padding: 15px; }
 .gov-loading, .gov-empty { padding: 26px 16px; color: var(--text-tertiary); text-align: center; font-size: 10px; }
