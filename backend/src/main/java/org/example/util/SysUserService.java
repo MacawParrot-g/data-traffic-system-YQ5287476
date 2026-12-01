@@ -291,6 +291,36 @@ public class SysUserService {
         return Result.success("未登录", Map.of("loggedIn", false));
     }
 
+    /**
+     * 校验当前登录用户本人的登录密码。
+     * 用于「刷掉数据」等破坏性操作前的全屏强制确认。
+     * 身份完全取自服务端会话（HttpOnly Cookie -> Redis auth:token -> uid），
+     * 不信任前端传入的用户名，避免越权校验他人密码。
+     */
+    @SensitiveLog(maskParams = {"rawPwd"})
+    public Result verifyPassword(String rawPwd, HttpServletRequest request) {
+        if (rawPwd == null || rawPwd.isBlank()) {
+            return Result.fail("请输入登录密码");
+        }
+        String token = getTokenFromCookie(request);
+        if (token == null) {
+            return Result.fail("登录状态已失效，请重新登录");
+        }
+        Map<Object, Object> data = kickRedisTemplate.opsForHash().entries(AUTH_TOKEN_PREFIX + token);
+        if (data == null || !data.containsKey("uid")) {
+            return Result.fail("登录状态已失效，请重新登录");
+        }
+        String uid = data.get("uid").toString();
+        SysUser user = sysUserMapper.findByUid(uid);
+        if (user == null) {
+            return Result.fail("账号不存在");
+        }
+        if (!passwordEncoder.matches(rawPwd, user.getPwd())) {
+            return Result.fail("密码错误");
+        }
+        return Result.success("验证通过");
+    }
+
     @SensitiveLog(maskParams = {"name", "rawPwd", "type"})
     public Result createUser(String name, String rawPwd, String type, HttpServletRequest request) {
         String operatorType = getOperatorType(request);

@@ -267,7 +267,7 @@ onMounted(() => { loadScripts() })
 .card-kicker { margin-bottom: 3px; font-size: 8px; letter-spacing: 1.1px; }
 .card-header h3 { margin: 0; font-size: 14px; font-weight: 800; }
 .card-body { min-width: 0; padding: 14px; }
-.ps-count { flex: 0 0 auto; padding: 4px 8px; border-radius: 999px; background: #f6f1e7; color: var(--text-secondary); font-size: 10px; }
+.ps-count { flex: 0 0 auto; padding: 4px 8px; border-radius: 999px; background: var(--surf-1); color: var(--text-secondary); font-size: 10px; }
 .ps-empty { display: flex; min-height: 330px; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 40px 18px; color: var(--text-secondary); text-align: center; font-size: 13px; }
 .ps-empty-icon { display: grid; min-width: 52px; height: 52px; margin-bottom: 6px; padding: 0 10px; place-items: center; border: 1px solid var(--border-color); border-radius: 15px; background: var(--accent-soft); color: var(--accent); font-family: var(--font-mono); font-size: 16px; font-weight: 750; }
 .ps-empty-text { color: var(--text-primary); font-size: 14px; font-weight: 700; }
@@ -311,7 +311,7 @@ onMounted(() => { loadScripts() })
 .ps-result-tabs { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 18px; border-bottom: 1px solid rgba(220,190,150,0.1); background: #241d12; }
 .ps-result-tab-label { color: #e8a87c; font-family: var(--font-mono); font-size: 10px; font-weight: 750; letter-spacing: 0.5px; }
 .ps-result-tab-meta { color: #8a7f6a; font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.8px; }
-.ps-result-pre { max-width: 100%; min-height: 260px; max-height: 480px; margin: 0; padding: 18px; overflow: auto; overscroll-behavior: contain; background: radial-gradient(circle at 100% 0%, rgba(120,95,60,0.09), transparent 38%), #1b160c; color: #ddd0bb; font-family: var(--font-mono); font-size: 11px; line-height: 1.75; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.ps-result-pre { max-width: 100%; min-height: 260px; max-height: 480px; margin: 0; padding: 18px; overflow: auto; overscroll-behavior: contain; background: radial-gradient(circle at 100% 0%, rgba(120,95,60,0.09), transparent 38%), #1b160c; color: var(--brd-2); font-family: var(--font-mono); font-size: 11px; line-height: 1.75; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 .ps-result-pre::-webkit-scrollbar-thumb { background-color: #423b2f; }
 @media (max-width: 1100px) {
   .ps-layout { grid-template-columns: 1fr; }

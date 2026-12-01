@@ -1,0 +1,214 @@
+<template>
+  <div class="setting-page">
+    <section class="setting-hero">
+      <span class="setting-eyebrow">PREFERENCES</span>
+      <h2 class="setting-title">系统设置</h2>
+      <p class="setting-sub">
+        切换界面主题。主题选择保存在本地浏览器（localStorage），登录后默认使用「经典」主题；
+        如需更换请在此手动切换。四种归因（appflyer 绿 / adjust 黄 / singular 蓝 / tenjin 紫）在所有主题下颜色保持不变。
+      </p>
+    </section>
+
+    <section class="theme-grid">
+      <button
+        v-for="t in themes"
+        :key="t"
+        type="button"
+        class="theme-card"
+        :class="{ active: currentTheme === t }"
+        @click="setTheme(t)"
+      >
+        <div class="theme-preview" :class="'preview-' + t" aria-hidden="true">
+          <div class="pv-nav">
+            <span class="pv-dot"></span><span class="pv-dot"></span><span class="pv-dot"></span>
+          </div>
+          <div class="pv-body">
+            <div class="pv-card pv-card-lg"></div>
+            <div class="pv-card pv-card-sm"></div>
+            <div class="pv-attr-row">
+              <span class="pv-attr pv-appflyer"></span>
+              <span class="pv-attr pv-adjust"></span>
+              <span class="pv-attr pv-singular"></span>
+              <span class="pv-attr pv-tenjin"></span>
+            </div>
+          </div>
+        </div>
+        <div class="theme-meta">
+          <div class="theme-name">
+            <span>{{ meta[t].name }}</span>
+            <span v-if="currentTheme === t" class="theme-badge">当前使用</span>
+          </div>
+          <div class="theme-desc">{{ meta[t].desc }}</div>
+        </div>
+      </button>
+    </section>
+
+    <section class="setting-note">
+      <div class="note-icon">i</div>
+      <div>
+        <strong>关于主题</strong>
+        <p>主题仅影响界面配色与质感，不会改变任何业务数据、归因判定或权限。切换即时生效，刷新后依旧保持。</p>
+      </div>
+    </section>
+  </div>
+</template>
+
+<script setup>
+import { useTheme } from '../composables/useTheme.js'
+const { currentTheme, themes, meta, setTheme } = useTheme()
+</script>
+
+<style scoped>
+.setting-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: 1080px;
+}
+.setting-hero {
+  padding: 22px 24px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-sm);
+}
+.setting-eyebrow {
+  display: block;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: var(--accent);
+}
+.setting-title {
+  margin: 8px 0 8px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.3px;
+}
+.setting-sub {
+  max-width: 720px;
+  font-size: 13px;
+  line-height: 1.85;
+  color: var(--text-secondary);
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 18px;
+}
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  text-align: left;
+  cursor: pointer;
+  border: 1.5px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-sm);
+  transition: var(--transition);
+}
+.theme-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--accent-light);
+}
+.theme-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow), var(--shadow-md);
+}
+
+.theme-preview {
+  position: relative;
+  height: 150px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+}
+.pv-nav {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+}
+.pv-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.7); }
+.pv-body { padding: 12px; display: flex; flex-direction: column; gap: 9px; }
+.pv-card { height: 26px; border-radius: 7px; }
+.pv-card-lg { width: 82%; }
+.pv-card-sm { width: 58%; }
+.pv-attr-row { display: flex; gap: 6px; margin-top: 2px; }
+.pv-attr { width: 26px; height: 12px; border-radius: 4px; }
+/* 归因色固定，不随主题变化 */
+.pv-appflyer { background: #2f6b46; }
+.pv-adjust { background: #b5651d; }
+.pv-singular { background: #3a6ea5; }
+.pv-tenjin { background: #6b4fa6; }
+
+/* 经典预览 */
+.preview-classic { background: #faf9f5; }
+.preview-classic .pv-nav { background: linear-gradient(120deg, #d17a4f, #c15b34); }
+.preview-classic .pv-card { background: #fffdf6; border: 1px solid #e6ddcb; }
+
+/* 液态玻璃预览 */
+.preview-glass {
+  background:
+    radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.8), transparent 45%),
+    linear-gradient(160deg, #e6ecf5, #c9d6ea);
+}
+.preview-glass .pv-nav { background: rgba(255, 255, 255, 0.35); backdrop-filter: blur(6px); }
+.preview-glass .pv-card { background: rgba(255, 255, 255, 0.55); border: 1px solid rgba(255, 255, 255, 0.7); backdrop-filter: blur(4px); }
+
+/* 暗黑预览 */
+.preview-dark { background: #151519; }
+.preview-dark .pv-nav { background: linear-gradient(120deg, #26262e, #1b1b21); }
+.preview-dark .pv-card { background: #23232d; border: 1px solid #33333d; }
+
+.theme-meta { display: flex; flex-direction: column; gap: 4px; padding: 0 2px 2px; }
+.theme-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.theme-badge {
+  padding: 2px 8px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 999px;
+}
+.theme-desc { font-size: 12px; line-height: 1.6; color: var(--text-secondary); }
+
+.setting-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 15px 18px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text-secondary);
+}
+.setting-note strong { color: var(--text-primary); font-size: 13px; }
+.setting-note p { margin-top: 4px; font-size: 12px; line-height: 1.7; }
+.note-icon {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-style: italic;
+  font-weight: 800;
+  color: #fff;
+  background: var(--accent);
+}
+</style>

@@ -96,6 +96,14 @@ public class AuthController {
         return sysUserService.getLoginStatus(request);
     }
 
+    @PostMapping("/verify-password")
+    @LogExecutionTime("校验当前用户密码")
+    @SensitiveLog(maskParams = {"body"}, logTag = "校验密码")
+    @Timeout(8)
+    public Result verifyPassword(@RequestBody Map<String, String> body, HttpServletRequest request) {
+        return sysUserService.verifyPassword(body.get("pwd"), request);
+    }
+
     @PostMapping("/user/create")
     @LogExecutionTime("管理员创建用户")
     @SensitiveLog(maskParams = {"body"}, logTag = "管理员创建用户")

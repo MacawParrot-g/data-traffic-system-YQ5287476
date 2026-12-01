@@ -311,10 +311,10 @@ onMounted(() => { fetchData() })
 @keyframes spin { to { transform: rotate(360deg); } }
 .table-wrapper { max-width: 100%; margin-bottom: 16px; overflow-x: auto; overscroll-behavior-inline: contain; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: #fff; box-shadow: var(--shadow-sm); }
 .data-table { width: 100%; min-width: 1060px; border-collapse: separate; border-spacing: 0; font-size: 12px; text-align: left; }
-.data-table th { padding: 13px 14px; border-bottom: 1px solid var(--border-color); background: #f6f1e7; color: var(--text-secondary); white-space: nowrap; font-size: 10px; font-weight: 800; letter-spacing: 0.55px; }
-.data-table td { padding: 13px 14px; border-bottom: 1px solid #f6f1e7; color: var(--text-primary); vertical-align: middle; }
+.data-table th { padding: 13px 14px; border-bottom: 1px solid var(--border-color); background: var(--surf-1); color: var(--text-secondary); white-space: nowrap; font-size: 10px; font-weight: 800; letter-spacing: 0.55px; }
+.data-table td { padding: 13px 14px; border-bottom: 1px solid var(--surf-1); color: var(--text-primary); vertical-align: middle; }
 .data-table tbody tr:last-child td { border-bottom: 0; }
-.data-table tbody tr:hover td { background: #faf6ee; }
+.data-table tbody tr:hover td { background: var(--surf-3); }
 .cell-index { width: 46px; color: var(--text-tertiary); font-family: var(--font-mono); text-align: center; }
 .cell-action { max-width: 180px; font-weight: 650; }
 .cell-uri { max-width: 230px; overflow: hidden; color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
@@ -325,7 +325,7 @@ onMounted(() => { fetchData() })
 .role-user { background: var(--success-soft); color: var(--success); }
 .role-admin { background: var(--warning-soft); color: var(--warning); }
 .role-developer { background: var(--info-soft); color: var(--info); }
-.role-unknown { background: #f6f1e7; color: var(--text-secondary); }
+.role-unknown { background: var(--surf-1); color: var(--text-secondary); }
 .tag-ok { background: var(--success-soft); color: var(--success); }
 .tag-fail { background: var(--danger-soft); color: var(--danger); }
 .pagination { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 12px 0; }

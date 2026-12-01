@@ -146,6 +146,14 @@ export function authStatus() {
     return fetchWithTimeout('/api/auth/status', {}, 10000).then(safeJson)
 }
 
+export function verifyPassword(pwd) {
+    return fetchWithTimeout('/api/auth/verify-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pwd })
+    }, 10000).then(safeJson)
+}
+
 export function createUser(name, pwd, type) {
     return fetchWithTimeout('/api/auth/user/create', {
         method: 'POST',

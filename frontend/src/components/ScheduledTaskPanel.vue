@@ -300,9 +300,9 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
 .task-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-md); transform: translateY(-1px); }
 .task-card-accent { position: absolute; inset: 0 auto 0 0; width: 3px; background: linear-gradient(var(--accent-light), var(--accent)); }
 .task-disabled { background: rgba(249,251,250,0.76); }
-.task-disabled .task-card-accent { background: #ddd0bb; }
+.task-disabled .task-card-accent { background: var(--brd-2); }
 .task-disabled .task-card-name, .task-disabled .task-type-tag { color: var(--text-secondary); }
-.task-card-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 20px 15px 22px; border-bottom: 1px solid #f6f1e7; background: linear-gradient(105deg, rgba(247,251,250,0.78), rgba(255,255,255,0.4)); }
+.task-card-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 20px 15px 22px; border-bottom: 1px solid var(--surf-1); background: linear-gradient(105deg, rgba(247,251,250,0.78), rgba(255,255,255,0.4)); }
 .task-card-title-row { display: flex; min-width: 0; align-items: center; gap: 11px; flex-wrap: wrap; }
 .task-status-dot { width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; }
 .dot-on { background: var(--success); box-shadow: 0 0 0 5px rgba(90,110,72,0.09); }
@@ -322,7 +322,7 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
 .task-info-row { display: flex; min-width: 0; flex-direction: column; gap: 5px; }
 .task-info-label { color: var(--text-secondary); font-size: 10px; font-weight: 650; }
 .task-info-value { min-width: 0; color: var(--text-primary); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
-.task-interval { width: fit-content; padding: 3px 8px; border-radius: 6px; background: #f6f1e7; color: var(--accent-strong); font-family: var(--font-mono); }
+.task-interval { width: fit-content; padding: 3px 8px; border-radius: 6px; background: var(--surf-1); color: var(--accent-strong); font-family: var(--font-mono); }
 .task-result-row { grid-column: span 2; }
 .task-result { max-width: 100%; }
 .task-result-err { color: var(--danger); }
