@@ -2,7 +2,7 @@
 package org.example.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.example.annotation.LogExecutionTime;
+import org.example.annotation.*;
 import org.example.common.Result;
 import org.example.service.AuditLogService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +19,7 @@ public class AuditLogController {
 
     @PostMapping("/search")
     @LogExecutionTime(value = "审计日志搜索", skipAudit = true)
+    @Timeout(20)
     public Result search(HttpServletRequest request, @RequestBody Map<String, Object> body) {
         String operator = (String) body.get("operator");
         String action = (String) body.get("action");
@@ -31,6 +32,8 @@ public class AuditLogController {
 
     @DeleteMapping("/clean")
     @LogExecutionTime(value = "清理过期审计日志", skipAudit = true)
+    @Idempotent(ttl = 15)
+    @Timeout(30)
     public Result clean(@RequestParam(defaultValue = "90") int retainDays) {
         return auditLogService.cleanOldLogs(retainDays);
     }

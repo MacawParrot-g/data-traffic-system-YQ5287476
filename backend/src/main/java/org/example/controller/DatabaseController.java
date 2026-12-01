@@ -1,6 +1,6 @@
 package org.example.controller;
 
-import org.example.annotation.LogExecutionTime;
+import org.example.annotation.*;
 import org.example.common.DataViewType;
 import org.example.common.Result;
 import org.example.entity.TestStatic;
@@ -24,18 +24,21 @@ public class DatabaseController {
 
     @GetMapping("/api/record/querybyname")
     @LogExecutionTime("按用户查询记录数")
+    @Timeout(8)
     public Result getNumberByName(TestStatic record){
         return  databaseService.getNumberByName(record);
     }
 
     @PostMapping("/api/record/insert")
     @LogExecutionTime("数据入库")
+    @Timeout(10)
     public Result insertRecord(@RequestBody TestStatic record) {
         return databaseService.submitRecordWithIdempotent(record);
     }
 
     @GetMapping("/api/record/unexported")
     @LogExecutionTime("查询未导出记录")
+    @Timeout(15)
     public Map<String, Object> getUnexportedRecords() {
         try {
             List<TestStatic> list = databaseService.getUnexportedRecords();
@@ -47,6 +50,8 @@ public class DatabaseController {
 
     @PutMapping("/api/record/update")
     @LogExecutionTime("数据更新")
+    @Idempotent(key = "#record.hash", ttl = 5)
+    @Timeout(10)
     public Result updateRecord(@RequestBody TestStatic record) {
         try {
             databaseService.submitUpdateAsync(record);
@@ -58,6 +63,8 @@ public class DatabaseController {
 
     @DeleteMapping("/api/record/delete")
     @LogExecutionTime("数据删除")
+    @Idempotent(key = "#hash", ttl = 10)
+    @Timeout(10)
     public Result deleteRecord(@RequestParam String hash) {
         try {
             databaseService.submitDeleteAsync(hash);
@@ -69,6 +76,7 @@ public class DatabaseController {
 
     @PostMapping("/api/record/random-for-retest")
     @LogExecutionTime("随机获取复测数据")
+    @Timeout(10)
     public Result getRandomRecordForRetest(@RequestBody Map<String, List<String>> body) {
         try {
             List<String> dates = body.get("dates");
@@ -79,6 +87,8 @@ public class DatabaseController {
     }
     @GetMapping("/api/record/daily-report")
     @LogExecutionTime("查询日报统计")
+    @MethodCache(prefix = "daily_report", ttl = 30)
+    @Timeout(20)
     public Result getDailyReport(@RequestParam String recordData) {
         try {
             return databaseService.getDailyReport(recordData);
@@ -89,6 +99,7 @@ public class DatabaseController {
 
     @GetMapping("/api/record/list")
     @LogExecutionTime("分页查询记录")
+    @Timeout(15)
     public Result getRecordList(
             @RequestParam(required = false) String ascribe,
             @RequestParam(required = false, defaultValue = "false") boolean frozen,

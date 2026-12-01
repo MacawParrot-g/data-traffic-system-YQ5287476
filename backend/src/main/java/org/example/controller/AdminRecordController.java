@@ -1,6 +1,6 @@
 package org.example.controller;
 
-import org.example.annotation.LogExecutionTime;
+import org.example.annotation.*;
 import org.example.common.Result;
 import org.example.service.AppIdService;
 import org.example.service.DatabaseService;
@@ -22,6 +22,7 @@ public class AdminRecordController {
 
     @PostMapping("/search")
     @LogExecutionTime("管理员高级搜索")
+    @Timeout(15)
     public Result search(@RequestBody Map<String, Object> params) {
         try {
             String dateFrom = (String) params.get("dateFrom");
@@ -44,6 +45,7 @@ public class AdminRecordController {
 
     @PostMapping("/summary-by-recorder")
     @LogExecutionTime("管理员按记录人统计")
+    @Timeout(20)
     public Result summaryByRecorder(@RequestBody Map<String, Object> params) {
         try {
             String dateFrom = (String) params.get("dateFrom");
@@ -63,6 +65,8 @@ public class AdminRecordController {
 
     @GetMapping("/stats")
     @LogExecutionTime("管理员统计数据")
+    @MethodCache(ttl = 10)
+    @Timeout(10)
     public Result stats() {
         try {
             return databaseService.adminStats();
@@ -73,6 +77,8 @@ public class AdminRecordController {
 
     @DeleteMapping("/batch-delete")
     @LogExecutionTime("管理员批量删除")
+    @Idempotent(ttl = 15)
+    @Timeout(20)
     public Result batchDelete(@RequestBody Map<String, List<String>> body) {
         try {
             List<String> hashes = body.get("hashes");
@@ -84,6 +90,7 @@ public class AdminRecordController {
 
     @PostMapping("/summary")
     @LogExecutionTime("管理员质量统计")
+    @Timeout(20)
     public Result summary(@RequestBody Map<String, Object> params) {
         try {
             String dateFrom = (String) params.get("dateFrom");
@@ -103,6 +110,8 @@ public class AdminRecordController {
 
     @PostMapping("/batch-import")
     @LogExecutionTime("管理员批量导入")
+    @Idempotent(ttl = 15)
+    @Timeout(60)
     public Result batchImport(@RequestBody Map<String, String> body) {
         try {
             String rawText = body.get("rawText");
@@ -114,6 +123,7 @@ public class AdminRecordController {
 
     @GetMapping("/appid/lookup")
     @LogExecutionTime("AppId本地查询")
+    @Timeout(8)
     public Result appIdLookup(@RequestParam String bundleId) {
         try {
             java.util.Map<String, Object> data = appIdService.lookupByBundleId(bundleId);
@@ -125,6 +135,8 @@ public class AdminRecordController {
 
     @PostMapping("/appid/save")
     @LogExecutionTime("AppId保存")
+    @Idempotent(key = "#body['bundleId']", ttl = 10)
+    @Timeout(8)
     public Result appIdSave(@RequestBody java.util.Map<String, Object> body) {
         try {
             String bundleId = (String) body.get("bundleId");
