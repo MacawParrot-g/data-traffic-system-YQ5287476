@@ -290,7 +290,7 @@ onMounted(() => { fetchData() })
   transition: transform var(--transition), box-shadow var(--transition), background var(--transition);
 }
 .btn-action:disabled, .page-btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
-.btn-search { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: #fff; box-shadow: 0 7px 18px rgba(201,106,69,0.17), inset 0 1px 0 var(--inset-hi); }
+.btn-search { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: var(--accent-text); box-shadow: 0 7px 18px rgba(201,106,69,0.17), inset 0 1px 0 var(--inset-hi); }
 .btn-search:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 24px var(--accent-glow); }
 .btn-reset { border-color: var(--border-color); background: var(--surf-trans-m); color: var(--text-secondary); }
 .btn-reset:hover { background: var(--surf-white); color: var(--text-primary); }

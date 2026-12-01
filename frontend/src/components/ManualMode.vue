@@ -331,7 +331,7 @@
   transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease, border-color 160ms ease;
 }
 .btn-refresh, .btn-save {
-  color: #fff;
+  color: var(--accent-text);
   background: var(--accent);
   border-color: var(--accent-strong);
   box-shadow: inset 0 1px 0 var(--inset-hi), 0 5px 14px rgba(201,106,69,0.14);
@@ -650,7 +650,7 @@
 .modal-title { margin-bottom: 8px; color: var(--text-primary); font-size: 17px; line-height: 1.5; font-weight: 750; }
 .modal-desc { margin-bottom: 18px; color: var(--text-secondary); font-size: 11px; line-height: 1.8; }
 .modal-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.btn-modal.btn-retest { color: #fff; background: var(--accent); border-color: var(--accent-strong); }
+.btn-modal.btn-retest { color: var(--accent-text); background: var(--accent); border-color: var(--accent-strong); }
 .btn-modal.btn-cancel { color: var(--text-secondary); background: var(--surf-trans-m); border-color: var(--border-color); }
 .feedback { padding: 9px 11px; border-radius: 8px; font-size: 10px; line-height: 1.6; }
 .feedback-ok { color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); }

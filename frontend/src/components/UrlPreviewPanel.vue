@@ -306,7 +306,7 @@ function stopResize() {
 .up-input-val { max-width: 180px; flex: 0 1 180px; font-size: 11px; }
 .up-input:focus { border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow, rgba(201, 106, 69, 0.13)); }
 .up-select { height: 34px; border: 1px solid var(--brd-light); border-radius: 8px; padding: 0 6px; font-size: 11px; background: var(--surf-white); color: var(--text-primary); outline: none; cursor: pointer; flex-shrink: 0; }
-.up-btn { height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(201, 106, 69, 0.35); background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; flex-shrink: 0; transition: var(--transition, 180ms ease); }
+.up-btn { height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(201, 106, 69, 0.35); background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: var(--accent-text); font-size: 12px; font-weight: 600; cursor: pointer; flex-shrink: 0; transition: var(--transition, 180ms ease); }
 .up-btn:hover:not(:disabled) { transform: translateY(-1px); }
 .up-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .up-btn-ghost { background: var(--surf-white); color: var(--accent-strong); border-color: var(--brd-light); }

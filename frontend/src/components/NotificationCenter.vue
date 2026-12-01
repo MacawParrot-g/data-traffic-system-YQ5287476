@@ -179,7 +179,7 @@ onUnmounted(() => {
   min-width: 82px;
   height: 38px;
   padding: 0 14px;
-  color: #fff;
+  color: var(--accent-text);
   background: linear-gradient(135deg, var(--accent), var(--accent-strong));
   border: 1px solid var(--accent-glow);
   border-radius: 10px;

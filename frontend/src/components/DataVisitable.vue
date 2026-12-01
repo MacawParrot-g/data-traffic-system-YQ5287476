@@ -814,7 +814,7 @@ onUnmounted(() => { stopPolling() })
 .btn-batch-del:disabled,
 .page-btn:disabled { opacity: .43; cursor: not-allowed; }
 .btn-search,
-.btn-export-date { color: #fff; background: var(--accent); border-color: var(--accent); box-shadow: inset 0 1px 0 var(--inset-hi); }
+.btn-export-date { color: var(--accent-text); background: var(--accent); border-color: var(--accent); box-shadow: inset 0 1px 0 var(--inset-hi); }
 .btn-search:hover:not(:disabled),
 .btn-export-date:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn-reset,
@@ -895,7 +895,7 @@ onUnmounted(() => { stopPolling() })
 .btn-sm:disabled { opacity: .43; cursor: not-allowed; }
 .btn-edit { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--accent-light); }
 .btn-edit:hover:not(:disabled) { background: var(--accent-light); }
-.btn-save { color: #fff; background: var(--accent); border-color: var(--accent); }
+.btn-save { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
 .btn-save:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn-cancel { color: var(--text-secondary); background: var(--surf-white); border-color: var(--border-color); }
 .btn-cancel:hover:not(:disabled) { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--accent-light); }
@@ -922,7 +922,7 @@ onUnmounted(() => { stopPolling() })
 .subtab:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); }
 .subtab.active { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 2px 0 var(--accent); }
 .subtab-mark { display: inline-flex; flex: 0 0 auto; min-width: 30px; height: 26px; align-items: center; justify-content: center; padding: 0 6px; color: var(--accent-strong); background: var(--surf-white); border: 1px solid var(--accent-light); border-radius: 7px; font-family: var(--font-mono); font-size: 9px; font-weight: 700; }
-.subtab.active .subtab-mark { color: #fff; background: var(--accent); border-color: var(--accent); }
+.subtab.active .subtab-mark { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
 .subtab-text { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
 .subtab-text strong { font-size: 12px; font-weight: 650; }
 .subtab-text small { color: var(--text-tertiary); font-size: 9px; }
@@ -951,7 +951,7 @@ onUnmounted(() => { stopPolling() })
 .appid-search-input { flex: 1; min-width: 0; height: 38px; padding: 0 11px; color: var(--text-primary); background: var(--surf-2); border: 1px solid var(--border-color); border-radius: var(--radius); outline: none; font-family: inherit; font-size: 12px; transition: border-color .16s ease, box-shadow .16s ease, background .16s ease; }
 .appid-search-input::placeholder { color: var(--text-tertiary); }
 .appid-search-input:focus { background: var(--surf-white); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.appid-search-btn { display: inline-flex; min-height: 38px; align-items: center; justify-content: center; padding: 0 20px; color: #fff; background: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius); outline: none; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; box-shadow: inset 0 1px 0 var(--inset-hi); transition: background .16s ease, border-color .16s ease, box-shadow .16s ease; }
+.appid-search-btn { display: inline-flex; min-height: 38px; align-items: center; justify-content: center; padding: 0 20px; color: var(--accent-text); background: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius); outline: none; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; box-shadow: inset 0 1px 0 var(--inset-hi); transition: background .16s ease, border-color .16s ease, box-shadow .16s ease; }
 .appid-search-btn:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .appid-search-btn:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); }
 .appid-search-btn:disabled { opacity: .43; cursor: not-allowed; }

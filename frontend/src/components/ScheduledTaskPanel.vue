@@ -269,7 +269,7 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
 .btn-action, .btn-sm { border: 1px solid transparent; border-radius: var(--radius-sm); cursor: pointer; font-weight: 700; transition: transform var(--transition), box-shadow var(--transition), background var(--transition), border-color var(--transition); }
 .btn-action { min-height: 38px; padding: 8px 17px; font-size: 12px; }
 .btn-action:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
-.btn-create, .btn-submit { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: #fff; box-shadow: 0 7px 18px rgba(201,106,69,0.17), inset 0 1px 0 var(--inset-hi); }
+.btn-create, .btn-submit { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: var(--accent-text); box-shadow: 0 7px 18px rgba(201,106,69,0.17), inset 0 1px 0 var(--inset-hi); }
 .btn-create:hover, .btn-submit:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 24px var(--accent-glow); }
 .btn-refresh-task { border-color: var(--border-color); background: var(--surf-trans-h); color: var(--text-secondary); }
 .btn-refresh-task:hover:not(:disabled) { border-color: var(--accent-light); color: var(--accent-strong); }

@@ -417,7 +417,7 @@ onMounted(() => {
 .ds-btn:disabled { opacity: .45; cursor: not-allowed; }
 .ds-btn-test { color: var(--text-primary); background: var(--surf-white); border-color: var(--border-color); }
 .ds-btn-test:hover:not(:disabled) { color: var(--accent-strong); border-color: var(--accent-light); background: var(--accent-soft); }
-.ds-btn-save { color: #fff; background: var(--accent); border-color: var(--accent); box-shadow: inset 0 1px 0 var(--inset-hi); }
+.ds-btn-save { color: var(--accent-text); background: var(--accent); border-color: var(--accent); box-shadow: inset 0 1px 0 var(--inset-hi); }
 .ds-btn-save:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .ds-btn-delete { margin-left: auto; color: var(--danger); background: transparent; border-color: transparent; }
 .ds-btn-delete:hover:not(:disabled) { background: var(--surf-7); border-color: var(--brd-9); }

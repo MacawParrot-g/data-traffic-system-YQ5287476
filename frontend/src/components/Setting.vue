@@ -181,7 +181,7 @@ const { currentTheme, themes, meta, setTheme } = useTheme()
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.5px;
-  color: #fff;
+  color: var(--accent-text);
   background: var(--accent);
   border-radius: 999px;
 }
@@ -208,7 +208,7 @@ const { currentTheme, themes, meta, setTheme } = useTheme()
   border-radius: 50%;
   font-style: italic;
   font-weight: 800;
-  color: #fff;
+  color: var(--accent-text);
   background: var(--accent);
 }
 </style>

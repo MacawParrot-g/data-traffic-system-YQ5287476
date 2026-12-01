@@ -1567,7 +1567,7 @@ async function handleBatchImport() {
   transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease, border-color 160ms ease;
 }
 .btn-refresh, .btn-save {
-  color: #fff;
+  color: var(--accent-text);
   background: var(--accent);
   border-color: var(--accent-strong);
   box-shadow: inset 0 1px 0 var(--inset-hi), 0 5px 14px rgba(201,106,69,0.14);
@@ -1886,7 +1886,7 @@ async function handleBatchImport() {
 .modal-title { margin-bottom: 8px; color: var(--text-primary); font-size: 17px; line-height: 1.5; font-weight: 750; }
 .modal-desc { margin-bottom: 18px; color: var(--text-secondary); font-size: 11px; line-height: 1.8; }
 .modal-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.btn-modal.btn-retest { color: #fff; background: var(--accent); border-color: var(--accent-strong); }
+.btn-modal.btn-retest { color: var(--accent-text); background: var(--accent); border-color: var(--accent-strong); }
 .btn-modal.btn-cancel { color: var(--text-secondary); background: var(--surf-trans-m); border-color: var(--border-color); }
 .feedback { padding: 9px 11px; border-radius: 8px; font-size: 10px; line-height: 1.6; }
 .feedback-ok { color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); }
@@ -1937,7 +1937,7 @@ async function handleBatchImport() {
 .dev-subtitle { margin: 5px 0 0; color: var(--text-secondary); font-size: 11px; line-height: 1.7; }
 .dev-top-bar { display: flex; justify-content: flex-end; margin: 0; }
 .dev-guide-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 7px 13px; color: var(--accent-strong); background: var(--surf-trans-m); border: 1px solid var(--brd-light); border-radius: 10px; box-shadow: inset 0 1px 0 var(--inset-hi), var(--shadow-sm); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); font-size: 10px; font-weight: 650; cursor: pointer; transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease; }
-.dev-guide-btn::before { content: '?'; display: grid; place-items: center; width: 16px; height: 16px; color: #fff; background: var(--accent); border-radius: 50%; font-family: var(--font-mono); font-size: 9px; }
+.dev-guide-btn::before { content: '?'; display: grid; place-items: center; width: 16px; height: 16px; color: var(--accent-text); background: var(--accent); border-radius: 50%; font-family: var(--font-mono); font-size: 9px; }
 .dev-guide-btn:hover { transform: translateY(-1px); background: var(--surf-white); box-shadow: var(--shadow-md); }
 .dev-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-bottom: 18px; padding: 4px; background: var(--surf-beige); border: 1px solid var(--border-color); border-radius: 12px; }
 .dev-tab { min-height: 38px; padding: 8px 12px; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: 9px; font-size: 11px; font-weight: 650; cursor: pointer; transition: color 160ms ease, background 160ms ease, box-shadow 160ms ease; }
@@ -2028,7 +2028,7 @@ async function handleBatchImport() {
 .gov-sql-ta { min-height: 132px; }
 .gov-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .gov-btn-primary, .gov-btn-ghost { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 7px 13px; border: 1px solid; border-radius: 9px; font-size: 10px; line-height: 1.4; font-weight: 650; cursor: pointer; transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease; }
-.gov-btn-primary { color: #fff; background: var(--accent); border-color: var(--accent-strong); box-shadow: inset 0 1px 0 var(--inset-hi); }
+.gov-btn-primary { color: var(--accent-text); background: var(--accent); border-color: var(--accent-strong); box-shadow: inset 0 1px 0 var(--inset-hi); }
 .gov-btn-ghost { color: var(--text-secondary); background: var(--surf-white); border-color: var(--border-color); }
 .gov-btn-primary:hover:not(:disabled), .gov-btn-ghost:hover:not(:disabled) { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
 .gov-btn-primary:hover:not(:disabled) { background: var(--accent-strong); }

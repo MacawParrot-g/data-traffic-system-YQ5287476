@@ -294,7 +294,7 @@ select.filter-input { cursor: pointer; }
 }
 .btn-search,
 .btn-reset { min-height: 38px; padding: 8px 16px; }
-.btn-search { color: #fff; background: var(--accent); border-color: var(--accent); box-shadow: inset 0 1px 0 var(--inset-hi); }
+.btn-search { color: var(--accent-text); background: var(--accent); border-color: var(--accent); box-shadow: inset 0 1px 0 var(--inset-hi); }
 .btn-search:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn-reset { color: var(--text-secondary); background: var(--surf-white); border-color: var(--border-color); }
 .btn-reset:hover { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--accent-light); }
@@ -343,7 +343,7 @@ select.filter-input { cursor: pointer; }
 .btn-edit:hover { background: var(--accent-light); }
 .btn-del { color: var(--danger); background: transparent; border-color: transparent; }
 .btn-del:hover:not(:disabled) { background: var(--surf-7); border-color: var(--brd-9); }
-.btn-save { color: #fff; background: var(--accent); border-color: var(--accent); }
+.btn-save { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
 .btn-cancel { color: var(--text-secondary); background: var(--surf-white); border-color: var(--border-color); }
 .pagination { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .page-btn { min-height: 34px; padding: 6px 14px; color: var(--text-secondary); background: var(--bg-card); border-color: var(--border-color); }

@@ -358,7 +358,7 @@ onMounted(() => {
 .btn-action { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 9px 16px; border: 1px solid transparent; border-radius: 10px; cursor: pointer; font-size: 12px; font-weight: 650; transition: transform var(--transition, 180ms ease), box-shadow var(--transition, 180ms ease), background var(--transition, 180ms ease); }
 .btn-action svg { width: 15px; height: 15px; }
 .btn-action:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
-.btn-send, .btn-submit { color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-strong)); border-color: rgba(201,106,69,0.35); box-shadow: inset 0 1px 0 var(--inset-hi), 0 7px 18px rgba(201,106,69,0.15); }
+.btn-send, .btn-submit { color: var(--accent-text); background: linear-gradient(135deg, var(--accent), var(--accent-strong)); border-color: rgba(201,106,69,0.35); box-shadow: inset 0 1px 0 var(--inset-hi), 0 7px 18px rgba(201,106,69,0.15); }
 .btn-send:hover:not(:disabled), .btn-submit:hover:not(:disabled) { transform: translateY(-1px); box-shadow: inset 0 1px 0 var(--inset-hi), 0 10px 24px rgba(201,106,69,0.22); }
 .btn-refresh-n { color: var(--text-primary); background: var(--surf-trans-m); border-color: var(--border-color); box-shadow: inset 0 1px 0 var(--inset-hi); }
 .btn-refresh-n:hover:not(:disabled) { background: var(--surf-white); border-color: var(--brd-light); }

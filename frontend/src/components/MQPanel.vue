@@ -305,7 +305,7 @@ onUnmounted(() => {
 .auto-refresh-toggle input:focus-visible + .toggle-track { outline: 2px solid var(--accent-light); outline-offset: 3px; }
 .refresh-interval { font-family: var(--font-mono); color: var(--accent); }
 .btn-mq-refresh, .btn-clear-dlq, .btn-retry { min-height: 36px; padding: 7px 14px; border: 1px solid transparent; border-radius: var(--radius-sm); cursor: pointer; font-size: 11px; font-weight: 750; transition: var(--transition); }
-.btn-mq-refresh { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: #fff; box-shadow: 0 6px 16px rgba(201,106,69,0.17), inset 0 1px 0 var(--inset-hi); }
+.btn-mq-refresh { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: var(--accent-text); box-shadow: 0 6px 16px rgba(201,106,69,0.17), inset 0 1px 0 var(--inset-hi); }
 .btn-mq-refresh:hover { transform: translateY(-1px); box-shadow: 0 9px 20px var(--accent-glow); }
 .section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin: 0 2px 13px; }
 .section-heading h3 { margin: 0; font-size: 15px; letter-spacing: -0.2px; }

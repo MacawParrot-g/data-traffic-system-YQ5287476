@@ -251,7 +251,7 @@ onMounted(() => { loadScripts() })
 .ps-toolbar-actions { display: flex; flex: 0 0 auto; gap: 8px; }
 .btn-action { min-height: 38px; padding: 8px 16px; border: 1px solid transparent; border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; font-weight: 750; transition: var(--transition); }
 .btn-action:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
-.btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: #fff; box-shadow: 0 6px 16px rgba(201,106,69,0.17), inset 0 1px 0 var(--inset-hi); }
+.btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: var(--accent-text); box-shadow: 0 6px 16px rgba(201,106,69,0.17), inset 0 1px 0 var(--inset-hi); }
 .btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 9px 20px var(--accent-glow); }
 .btn-secondary { border-color: var(--border-color); background: var(--surf-trans-m); color: var(--text-secondary); }
 .btn-secondary:hover:not(:disabled) { border-color: var(--accent-light); color: var(--accent-strong); }
@@ -287,7 +287,7 @@ onMounted(() => { loadScripts() })
 .psi-running-label { margin-top: 5px; color: var(--accent); font-family: var(--font-mono); font-size: 8px; font-weight: 800; letter-spacing: 0.7px; }
 .psi-actions { display: flex; flex: 0 0 auto; gap: 5px; }
 .btn-run, .btn-del { min-height: 32px; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; cursor: pointer; font-size: 10px; font-weight: 750; white-space: nowrap; transition: var(--transition); }
-.btn-run { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: #fff; box-shadow: inset 0 1px 0 var(--inset-hi); }
+.btn-run { background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: var(--accent-text); box-shadow: inset 0 1px 0 var(--inset-hi); }
 .btn-run:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 5px 12px var(--accent-glow); }
 .btn-del { border-color: rgba(213,82,82,0.14); background: var(--danger-soft); color: var(--danger); }
 .btn-del:hover:not(:disabled) { background: var(--surf-tint-danger); }

@@ -502,7 +502,7 @@ const toc = [
 /* 流程图 */
 .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 16px; }
 .flow-node { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; color: #4a4234; background: var(--surf-trans-h); border: 1px solid var(--brd-1); border-radius: 10px; font-size: 11.5px; font-weight: 650; box-shadow: inset 0 1px 0 var(--inset-hi); }
-.flow-node b { display: grid; place-items: center; width: 18px; height: 18px; color: #fff; background: var(--accent); border-radius: 50%; font-size: 10px; font-weight: 800; }
+.flow-node b { display: grid; place-items: center; width: 18px; height: 18px; color: var(--accent-text); background: var(--accent); border-radius: 50%; font-size: 10px; font-weight: 800; }
 .flow-node.ok { border-color: #cfe0cd; background: var(--success-soft); } .flow-node.ok b { background: var(--success); }
 .flow-node.warn { border-color: var(--surf-8); background: var(--warning-soft); } .flow-node.warn b { background: var(--warning); }
 .flow-arrow { color: var(--accent-light); font-weight: 800; font-size: 14px; }
@@ -536,7 +536,7 @@ const toc = [
 .attr-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
 .attr-tag { padding: 4px 12px; border-radius: 7px; font-family: var(--font-mono); font-size: 11px; font-weight: 700; border: 1px solid transparent; }
 .attr-appflyer { color: #fff; background: var(--success); }
-.attr-adjust { color: #fff; background: var(--accent); }
+.attr-adjust { color: var(--accent-text); background: var(--accent); }
 .attr-singular { color: #24475c; background: #bcd6e6; border-color: #a6c8dc; }
 .attr-tenjin { color: #fff; background: #7c5cbf; }
 
