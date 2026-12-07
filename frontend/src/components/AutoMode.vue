@@ -128,6 +128,12 @@
           </button>
           <button class="btn-timer-cancel" v-if="timerCountdown > 0" @click="cancelTimer">取消</button>
         </div>
+        <label class="pause-refresh-toggle" :title="pauseAutoRefresh ? '已暂停：入库后不再自动刷新下一条，请手动点「刷新数据」' : '默认：入库成功 1 秒后自动拉取下一条任务'">
+          <input type="checkbox" :checked="pauseAutoRefresh" @change="setPauseAutoRefresh($event.target.checked)" />
+          <span class="pause-refresh-pill" aria-hidden="true"></span>
+          <span class="pause-refresh-label">入库后暂停自动刷新下一条</span>
+          <span class="pause-refresh-state">{{ pauseAutoRefresh ? '已暂停' : '自动刷新中' }}</span>
+        </label>
         <div class="timer-status" v-if="timerMsg">{{ timerMsg }}</div>
       </div>
       <div class="timer-divider"></div>
@@ -684,6 +690,16 @@
 }
 .timer-input:focus { border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
 .timer-status { margin-top: 8px; color: var(--accent-strong); font-size: 10px; line-height: 1.6; }
+.pause-refresh-toggle { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 6px 10px; background: var(--surface-2); border: 1px solid var(--brd-2); border-radius: var(--radius-sm); cursor: pointer; user-select: none; font-size: 11px; color: var(--tx-2); }
+.pause-refresh-toggle input[type="checkbox"] { position: absolute; opacity: 0; width: 0; height: 0; }
+.pause-refresh-pill { position: relative; display: inline-block; width: 34px; height: 18px; background: var(--brd-2); border-radius: 999px; transition: background 0.18s ease; flex-shrink: 0; }
+.pause-refresh-pill::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; background: #fff; border-radius: 50%; box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: transform 0.18s ease; }
+.pause-refresh-toggle input:checked + .pause-refresh-pill { background: var(--accent); }
+.pause-refresh-toggle input:checked + .pause-refresh-pill::after { transform: translateX(16px); }
+.pause-refresh-toggle input:focus-visible + .pause-refresh-pill { box-shadow: 0 0 0 3px var(--accent-glow); }
+.pause-refresh-label { font-weight: 600; color: var(--tx-2); }
+.pause-refresh-state { padding: 2px 6px; font-size: 10px; border-radius: 999px; background: var(--success-soft); color: var(--tx-ok); border: 1px solid var(--brd-7); }
+.pause-refresh-toggle input:checked ~ .pause-refresh-state { background: var(--warn-soft, #fff5e1); color: var(--tx-warn, #a76b00); border-color: var(--brd-warn, #f3d38a); }
 .timer-divider { width: 1px; background: var(--border-color); }
 .timer-right { min-width: 0; }
 .event-result { padding: 12px 13px; background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 11px; font-size: 11px; line-height: 1.7; }
@@ -987,6 +1003,7 @@ import PasswordConfirmDialog from './PasswordConfirmDialog.vue'
 import { useAppStatus } from '../utils/useAppStatus.js'
 import { useAutoFlow } from '../composables/useAutoFlow.js'
 import { useAutoPoll } from '../composables/useAutoPoll.js'
+import { useAutoRefresh } from '../composables/useAutoRefresh.js'
 import { hasRecentAttributionEvent } from '../utils/attribTimeRecheck.js'
 const emit = defineEmits(['error'])
 const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } = useAppStatus()
@@ -997,6 +1014,7 @@ const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } =
 const { exceptionOptions, remarkTemplateOptions, frozenReasonOptions, frozenRemarkForbidden, loadTemplateOptions, preloadAllTemplateOptions } = useTemplateOptions()
 const { autoFlowEnabled } = useAutoFlow()
 const { autoPollEnabled, autoPollInterval, autoPollMaxCount } = useAutoPoll()
+const { pauseAutoRefresh, setPauseAutoRefresh } = useAutoRefresh()
 // 轮询运行时状态（与共享配置分开，避免污染跨页持久化）
 const pollActive = ref(false)
 const pollCount = ref(0)
@@ -1576,6 +1594,18 @@ watch(frozenDone, (val) => {
   }, STATUS_CHECK_DELAY)
 })
 
+// ===== 入库后是否自动刷新下一条（AutoMode 页面顶部可切换） =====
+// 抽出成一个小工具，供轮询命中事件、评级弹窗后自动入库、冻结自动化三处链路复用；
+// pauseAutoRefresh=true 时仅显示提示文案、不排定 fetchData，用户可继续手动点"刷新数据"。
+function scheduleNextFetch({ msgRef, okText, pausedText, delay = 1000 }) {
+  if (pauseAutoRefresh.value) {
+    if (msgRef && pausedText) msgRef.value = pausedText
+    return
+  }
+  if (msgRef && okText) msgRef.value = okText
+  setTimeout(() => { fetchData() }, delay)
+}
+
 // ===== 冻结后自动化：自动评级(D) + 自动入库 =====
 // 防重入标志：每次冻结成功后由 doFrozen 重置为 false，此处执行后置 true，确保同一次冻结只跑一遍
 let autoFlowDone = false
@@ -1622,9 +1652,12 @@ async function runAutoFlow() {
       form.exception_type = exceptionOptions.value.includes(reason) ? reason : '其他'
       await saveToMySQL({ silent: true })
       if (recordSubmitted.value) {
-        // —— 第 3 步：自动刷新下一条（与轮询命中事件的链路同款） ——
-        frozenMsg.value = '冻结后自动评级并入库完成（异常类型：' + form.exception_type + '），1 秒后自动刷新下一条任务…'
-        setTimeout(() => { fetchData() }, 1000)
+        // —— 第 3 步：自动刷新下一条（可被"暂停自动刷新"开关拦截） ——
+        scheduleNextFetch({
+          msgRef: frozenMsg,
+          okText: '冻结后自动评级并入库完成（异常类型：' + form.exception_type + '），1 秒后自动刷新下一条任务…',
+          pausedText: '冻结后自动评级并入库完成（异常类型：' + form.exception_type + '）。已暂停自动刷新，请手动点击"刷新数据"拉取下一条任务'
+        })
       } else {
         emit('error', '自动入库未完成，请手动检查后重试')
       }
@@ -1633,8 +1666,11 @@ async function runAutoFlow() {
     }
   } else {
     // recordSubmitted 已为 true（例如手动已经点过入库按钮）：仅补上自动刷新
-    frozenMsg.value = '入库已完成，1 秒后自动刷新下一条任务…'
-    setTimeout(() => { fetchData() }, 1000)
+    scheduleNextFetch({
+      msgRef: frozenMsg,
+      okText: '入库已完成，1 秒后自动刷新下一条任务…',
+      pausedText: '入库已完成。已暂停自动刷新，请手动点击"刷新数据"拉取下一条任务'
+    })
   }
 }
 
@@ -1816,8 +1852,11 @@ async function handlePollingHasEvent() {
     if (!form.exception_type) form.exception_type = '正常'
     await saveToMySQL({ silent: true })
     if (recordSubmitted.value) {
-      timerMsg.value = '已自动入库，1 秒后刷新下一条任务…'
-      setTimeout(() => { fetchData() }, 1000)
+      scheduleNextFetch({
+        msgRef: timerMsg,
+        okText: '已自动入库，1 秒后刷新下一条任务…',
+        pausedText: '已自动入库。已暂停自动刷新，请手动点击"刷新数据"拉取下一条任务'
+      })
     } else {
       emit('error', '自动入库未完成，请手动确认后重试')
     }
@@ -1902,8 +1941,11 @@ async function submitGrade() {
           if (!form.exception_type) form.exception_type = '正常'
           await saveToMySQL({ silent: true })
           if (recordSubmitted.value) {
-            timerMsg.value = '已自动入库，1 秒后刷新下一条任务…'
-            setTimeout(() => { fetchData() }, 1000)
+            scheduleNextFetch({
+              msgRef: timerMsg,
+              okText: '已自动入库，1 秒后刷新下一条任务…',
+              pausedText: '已自动入库。已暂停自动刷新，请手动点击"刷新数据"拉取下一条任务'
+            })
           } else {
             emit('error', '评级已保存，但自动入库未完成，请手动确认')
           }
