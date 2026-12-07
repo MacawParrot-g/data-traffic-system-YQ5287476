@@ -1584,6 +1584,8 @@ async function runAutoFlow() {
   if (autoFlowDone) return
   if (!bundleId.value) return
   autoFlowDone = true
+  // 若轮询正在进行，先停掉，避免冻结自动化与轮询同时触发 fetchData 造成任务被拉两次
+  if (pollActive.value) stopPolling('检测到应用被冻结，轮询已让位给「冻结 → 评级 → 入库 → 刷新」自动化')
   const reason = (frozenReasonText.value.trim() || frozenReasonSelect.value || '').trim()
 
   // —— 第 1 步：评级 ——
@@ -1620,13 +1622,19 @@ async function runAutoFlow() {
       form.exception_type = exceptionOptions.value.includes(reason) ? reason : '其他'
       await saveToMySQL({ silent: true })
       if (recordSubmitted.value) {
-        frozenMsg.value = '冻结后自动评级并入库完成（异常类型：' + form.exception_type + '）'
+        // —— 第 3 步：自动刷新下一条（与轮询命中事件的链路同款） ——
+        frozenMsg.value = '冻结后自动评级并入库完成（异常类型：' + form.exception_type + '），1 秒后自动刷新下一条任务…'
+        setTimeout(() => { fetchData() }, 1000)
       } else {
         emit('error', '自动入库未完成，请手动检查后重试')
       }
     } catch (e) {
       emit('error', '自动入库异常：' + e.message)
     }
+  } else {
+    // recordSubmitted 已为 true（例如手动已经点过入库按钮）：仅补上自动刷新
+    frozenMsg.value = '入库已完成，1 秒后自动刷新下一条任务…'
+    setTimeout(() => { fetchData() }, 1000)
   }
 }
 
