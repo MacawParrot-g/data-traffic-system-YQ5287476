@@ -63,6 +63,43 @@
       </label>
     </section>
 
+    <section class="auto-flow-card">
+      <div class="auto-flow-head">
+        <span class="setting-eyebrow">POLLING</span>
+        <h3 class="auto-flow-title">轮询自动入库</h3>
+        <p class="auto-flow-desc">
+          开启后，自动模式中的「定时查询」将升级为「轮询查询」：按下方设定的间隔秒数自动查询事件，直到命中事件或达到最大次数为止。
+        </p>
+        <ol class="auto-flow-steps">
+          <li>命中事件 → 若该应用已有非 D 评级，自动入库；否则弹出评级窗，用户提交评级后自动入库。</li>
+          <li>入库成功后延迟 1 秒自动刷新下一条任务，并终止本轮轮询。</li>
+          <li>提前命中事件即停止；否则按上方设定间隔反复查询，直至达到最大轮询次数自动停止。</li>
+        </ol>
+        <div class="poll-config">
+          <label class="poll-field">
+            <span class="poll-field-label">间隔（秒）</span>
+            <input class="poll-field-input" type="number" min="5" max="3600"
+                   :value="autoPollInterval"
+                   :disabled="!autoPollEnabled"
+                   @change="setAutoPollInterval($event.target.value)" />
+          </label>
+          <label class="poll-field">
+            <span class="poll-field-label">最多轮询次数</span>
+            <input class="poll-field-input" type="number" min="1" max="200"
+                   :value="autoPollMaxCount"
+                   :disabled="!autoPollEnabled"
+                   @change="setAutoPollMaxCount($event.target.value)" />
+          </label>
+        </div>
+        <p class="auto-flow-hint">配置同时同步到自动模式的轮询面板；关闭时 AutoMode 保留原有的「一次性倒计时查询」交互。</p>
+      </div>
+      <label class="auto-flow-toggle">
+        <input type="checkbox" :checked="autoPollEnabled" @change="setAutoPollEnabled($event.target.checked)" />
+        <span class="toggle-track"><i></i></span>
+        <span class="toggle-label">{{ autoPollEnabled ? '已开启' : '已关闭' }}</span>
+      </label>
+    </section>
+
     <section class="setting-note">
       <div class="note-icon">i</div>
       <div>
@@ -76,8 +113,13 @@
 <script setup>
 import { useTheme } from '../composables/useTheme.js'
 import { useAutoFlow } from '../composables/useAutoFlow.js'
+import { useAutoPoll } from '../composables/useAutoPoll.js'
 const { currentTheme, themes, meta, setTheme } = useTheme()
 const { autoFlowEnabled, setAutoFlow } = useAutoFlow()
+const {
+  autoPollEnabled, autoPollInterval, autoPollMaxCount,
+  setAutoPollEnabled, setAutoPollInterval, setAutoPollMaxCount
+} = useAutoPoll()
 </script>
 
 <style scoped>
@@ -327,4 +369,36 @@ const { autoFlowEnabled, setAutoFlow } = useAutoFlow()
 @media (max-width: 640px) {
   .auto-flow-card { flex-direction: column; gap: 16px; }
 }
+
+/* 轮询参数输入 */
+.poll-config {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+  margin: 10px 0 6px;
+}
+.poll-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.poll-field-label { font-weight: 600; white-space: nowrap; }
+.poll-field-input {
+  width: 90px;
+  padding: 5px 10px;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  transition: var(--transition);
+}
+.poll-field-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+.poll-field-input:disabled { opacity: 0.45; cursor: not-allowed; }
 </style>

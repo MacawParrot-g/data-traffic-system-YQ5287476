@@ -111,7 +111,16 @@
 
     <div class="timer-panel" v-if="bundleId">
       <div class="timer-left">
-        <div class="timer-row">
+        <div class="timer-row" v-if="autoPollEnabled">
+          <label class="timer-label">轮询查询</label>
+          <input class="timer-input" type="number" v-model.number="autoPollInterval" min="5" max="3600" placeholder="间隔(秒)" title="每间隔多少秒查询一次事件" />
+          <input class="timer-input timer-input-max" type="number" v-model.number="autoPollMaxCount" min="1" max="200" placeholder="最多次数" title="最多轮询多少次；提前命中事件即停" />
+          <button class="btn-timer" @click="startPolling" :disabled="pollActive || autoPollInterval < 1 || autoPollMaxCount < 1 || eventLoading">
+            {{ pollActive ? '轮询中 ' + pollCount + '/' + autoPollMaxCount : '开始轮询' }}
+          </button>
+          <button class="btn-timer-cancel" v-if="pollActive" @click="stopPolling('已手动停止轮询')">停止</button>
+        </div>
+        <div class="timer-row" v-else>
           <label class="timer-label">定时查询</label>
           <input class="timer-input" type="number" v-model.number="timerSeconds" min="1" max="3600" placeholder="秒数" />
           <button class="btn-timer" @click="startTimer" :disabled="timerCountdown > 0 || !timerSeconds || timerSeconds < 1">
@@ -247,7 +256,7 @@
       <!--      <div class="save-success" v-if="saveMsg">{{ saveMsg }}</div>-->
     </div>
 
-    <div class="modal-overlay" v-if="showGradeModal" @click.self="showGradeModal = false">
+    <div class="modal-overlay" v-if="showGradeModal" @click.self="cancelGradeModal">
       <div class="modal-box grade-modal-box">
         <div class="modal-title">应用评级</div>
         <div class="grade-modal-url" :title="bundleId">{{ bundleId }}</div>
@@ -271,12 +280,12 @@
           <input :value="currentUserName" disabled class="grade-disabled-input" />
         </div>
         <div class="grade-modal-actions">
-          <button class="btn-modal btn-cancel" @click="showGradeModal = false">取消</button>
+          <button class="btn-modal btn-cancel" @click="cancelGradeModal">取消</button>
           <button class="btn-modal btn-grade-save" @click="submitGrade" :disabled="gradeSaving">
             {{ gradeSaving ? '保存中...' : '保存评级' }}
           </button>
         </div>
-        <div v-if="gradeMsg" class="feedback" :class="{ 'feedback-ok': gradeMsg.startsWith(''), 'feedback-err': gradeMsg.startsWith('') }" style="margin-top:10px">
+        <div v-if="gradeMsg" class="feedback" :class="{ 'feedback-ok': gradeMsg.startsWith('✅'), 'feedback-err': gradeMsg.startsWith('❌') }" style="margin-top:10px">
           {{ gradeMsg }}
         </div>
       </div>
@@ -950,7 +959,7 @@
   .grade-detail-modal { padding: 20px; border-radius: 17px; }
 }
 </style>
-<script setup>import { ref, reactive, onMounted, watch, nextTick, onUnmounted } from 'vue'
+<script setup>import { ref, reactive, onMounted, onDeactivated, watch, nextTick, onUnmounted } from 'vue'
 import {
   fetchTask,
   fetchEvent,
@@ -977,6 +986,7 @@ import { renderQRToCanvas } from '../utils/qrcode.js'
 import PasswordConfirmDialog from './PasswordConfirmDialog.vue'
 import { useAppStatus } from '../utils/useAppStatus.js'
 import { useAutoFlow } from '../composables/useAutoFlow.js'
+import { useAutoPoll } from '../composables/useAutoPoll.js'
 import { hasRecentAttributionEvent } from '../utils/attribTimeRecheck.js'
 const emit = defineEmits(['error'])
 const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } = useAppStatus()
@@ -986,6 +996,10 @@ const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } =
 // const frozenRemarkForbidden = ['iOS16闪退','iOS13/14/16均闪退','需要iOS18以上','地区不支持','硬件版本过低','超过10分钟0上报','越狱检测','其他','验证已解决']
 const { exceptionOptions, remarkTemplateOptions, frozenReasonOptions, frozenRemarkForbidden, loadTemplateOptions, preloadAllTemplateOptions } = useTemplateOptions()
 const { autoFlowEnabled } = useAutoFlow()
+const { autoPollEnabled, autoPollInterval, autoPollMaxCount } = useAutoPoll()
+// 轮询运行时状态（与共享配置分开，避免污染跨页持久化）
+const pollActive = ref(false)
+const pollCount = ref(0)
 const currentUserRole = ref(localStorage.getItem('accType') || '')
 const lastReportTime = ref('')
 const recordSubmitted = ref(false)
@@ -1169,9 +1183,6 @@ async function fetchData() {
       originalCurrentTargetNum.value = json.data.currentTargetNum ?? null
       setTaskStatus(json.data.status)
       isSubmit=false;
-      if(originalCurrentTargetNum.value<=1||originalCurrentTargetNum.value===0){
-        alert("初始originalCurrentTargetNum数小于等于1或等于0，后续测试期间可能会没有归因，请注意")
-      }
       loadGradeInfo(bundleId.value)
     } else {
       showRetestModal.value = true
@@ -1460,6 +1471,12 @@ function resetState() {
   versionForm.appId = ''; versionForm.bundleId = ''; versionForm.checkVersion = ''
   gradeForm.grade = ''; gradeForm.remark = ''
   gradeRemarkSelect.value = ''
+  // 轮询自动入库：切任务/刷新时清干净，防止定时器与评级等待态残留
+  if (pollTickTimer) { clearTimeout(pollTickTimer); pollTickTimer = null }
+  pollActive.value = false
+  pollCount.value = 0
+  pollRemain = 0
+  pollAwaitGrade = false
 }
 
 function generateSubmissionId() {
@@ -1720,6 +1737,111 @@ function cancelTimer() {
   timerMsg.value = ''
 }
 
+// ===== 轮询自动入库 =====
+// 与"一次性倒计时"互斥：Setting 的 autoPollEnabled 为 true 时启用轮询逻辑
+let pollTickTimer = null
+let pollRemain = 0
+let pollAwaitGrade = false
+
+function startPolling() {
+  if (pollActive.value) return
+  if (!bundleId.value) { emit('error', '当前无 bundleId，无法启动轮询'); return }
+  if (!autoPollInterval.value || autoPollInterval.value < 1) { emit('error', '轮询间隔无效'); return }
+  if (!autoPollMaxCount.value || autoPollMaxCount.value < 1) { emit('error', '最大轮询次数无效'); return }
+  emit('error', '')
+  // 轮询启动前把一次性倒计时收掉，避免二者抢用 timerCountdown/timerMsg
+  if (timerInterval) { clearInterval(timerInterval); timerInterval = null }
+  pollActive.value = true
+  pollCount.value = 0
+  beginNextPollTick()
+}
+
+function beginNextPollTick() {
+  if (!pollActive.value) return
+  pollCount.value++
+  pollRemain = autoPollInterval.value
+  timerCountdown.value = pollRemain
+  timerMsg.value = `轮询第 ${pollCount.value}/${autoPollMaxCount.value} 次：${pollRemain}s 后查询事件…`
+  scheduleTickDown()
+}
+
+function scheduleTickDown() {
+  if (!pollActive.value) return
+  pollTickTimer = setTimeout(async () => {
+    pollTickTimer = null
+    if (!pollActive.value) return
+    pollRemain--
+    timerCountdown.value = pollRemain
+    if (pollRemain <= 0) {
+      await runPollTick()
+    } else {
+      timerMsg.value = `轮询第 ${pollCount.value}/${autoPollMaxCount.value} 次：${pollRemain}s 后查询事件…`
+      scheduleTickDown()
+    }
+  }, 1000)
+}
+
+async function runPollTick() {
+  if (!pollActive.value) return
+  timerMsg.value = `轮询第 ${pollCount.value}/${autoPollMaxCount.value} 次：正在查询事件…`
+  await queryEvent()
+  if (!pollActive.value) return
+  if (eventResult.value === 'has_event') {
+    await handlePollingHasEvent()
+    return
+  }
+  if (pollCount.value >= autoPollMaxCount.value) {
+    stopPolling(`轮询结束：已达最大次数 ${autoPollMaxCount.value}，仍未发现事件`)
+    return
+  }
+  beginNextPollTick()
+}
+
+async function handlePollingHasEvent() {
+  stopPolling('')
+  // 拉取最新评级（fetchData 时已 loadGradeInfo，这里再 await 一次保证不是陈旧数据）
+  try { await loadGradeInfo(bundleId.value) } catch (e) { console.warn('轮询评级查询失败：', e.message) }
+  const g = gradeData.value && gradeData.value.grade
+  if (g && g !== 'D') {
+    timerMsg.value = '轮询命中事件，已有 ' + g + ' 评级，正在自动入库…'
+    // queryEvent has_event 分支已把 exception_type 设为"正常"，此处兜底
+    if (!form.exception_type) form.exception_type = '正常'
+    await saveToMySQL({ silent: true })
+    if (recordSubmitted.value) {
+      timerMsg.value = '已自动入库，1 秒后刷新下一条任务…'
+      setTimeout(() => { fetchData() }, 1000)
+    } else {
+      emit('error', '自动入库未完成，请手动确认后重试')
+    }
+  } else {
+    // 无评级 或 评级为 D → 弹出评级窗；submitGrade 挂钩在成功后自动入库并刷新下一条
+    pollAwaitGrade = true
+    gradeForm.grade = ''
+    gradeForm.remark = ''
+    gradeRemarkSelect.value = ''
+    showGradeModal.value = true
+    timerMsg.value = (g === 'D' ? '当前评级为 D，' : '应用尚未评级，') + '请在弹窗中完成评级，系统将自动入库并刷新下一条任务'
+  }
+}
+
+function stopPolling(msg) {
+  pollActive.value = false
+  if (pollTickTimer) { clearTimeout(pollTickTimer); pollTickTimer = null }
+  pollRemain = 0
+  timerCountdown.value = 0
+  if (msg) timerMsg.value = msg
+}
+
+function cancelGradeModal() {
+  showGradeModal.value = false
+  gradeMsg.value = ''
+  if (pollAwaitGrade) {
+    pollAwaitGrade = false
+    timerMsg.value = '已取消评级，本轮轮询中止'
+    emit('error', '已取消评级，请手动处理该应用')
+  }
+}
+
 async function loadGradeInfo(bundleId) {
   if (!bundleId) return
   gradeLoading.value = true
@@ -1761,7 +1883,24 @@ async function submitGrade() {
       gradeMsg.value = '✅ ' + (json.message || '评级保存成功')
       gradeData.value = { grade: gradeForm.grade, recorder: currentUserName.value, remark: gradeForm.remark.trim() }
       bundleIdAlreadyGraded.value = true
-      setTimeout(() => { showGradeModal.value = false; gradeMsg.value = '' }, 1500)
+      // 若本次评级来自"轮询命中事件"链路，弹窗关闭后立即自动入库并 1s 后拉下一条
+      const fromPolling = pollAwaitGrade
+      setTimeout(async () => {
+        showGradeModal.value = false
+        gradeMsg.value = ''
+        if (fromPolling) {
+          pollAwaitGrade = false
+          timerMsg.value = '评级完成，正在自动入库…'
+          if (!form.exception_type) form.exception_type = '正常'
+          await saveToMySQL({ silent: true })
+          if (recordSubmitted.value) {
+            timerMsg.value = '已自动入库，1 秒后刷新下一条任务…'
+            setTimeout(() => { fetchData() }, 1000)
+          } else {
+            emit('error', '评级已保存，但自动入库未完成，请手动确认')
+          }
+        }
+      }, 1500)
     } else {
       gradeMsg.value = '❌ ' + (json.message || '评级保存失败')
     }
@@ -1868,6 +2007,23 @@ onUnmounted(() => {
   stopRealtimeRefresh()
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
   if (statusCheckTimer) { clearTimeout(statusCheckTimer); statusCheckTimer = null }
+  if (pollTickTimer) { clearTimeout(pollTickTimer); pollTickTimer = null }
+  pollActive.value = false
+  pollAwaitGrade = false
+})
+
+// keep-alive 切走：轮询和评级等待都要停掉，避免后台悄悄入库或残留弹窗状态
+onDeactivated(() => {
+  if (pollActive.value) stopPolling('已切换到其它页面，轮询自动停止')
+  else if (pollTickTimer) { clearTimeout(pollTickTimer); pollTickTimer = null }
+  pollAwaitGrade = false
+})
+
+// 用户在 Setting 里关闭"轮询自动入库"时，正在跑的轮询需要收尾
+watch(autoPollEnabled, (val) => {
+  if (!val && pollActive.value) {
+    stopPolling('轮询自动入库已在设置中关闭，轮询停止')
+  }
 })
 
 onMounted(() => {

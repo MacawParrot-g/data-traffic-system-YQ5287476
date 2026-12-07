@@ -116,8 +116,8 @@
             <div class="event-result no-event" v-if="eventResult === 'no_event'">
               <div class="event-label">查询结果</div>
               <div class="event-value">无事件</div>
-              <button class="btn-frozen" @click="doFrozen" :disabled="frozenLoading || frozenDone" v-if="!isRetestMode">
-                {{ frozenDone ? '已冻结' : frozenLoading ? '冻结中...' : '冻结应用' }}
+              <button class="btn-frozen" @click="doFrozen" :disabled="frozenLoading || frozenDone || isTaskFrozen" v-if="!isRetestMode">
+                {{ (isTaskFrozen || frozenDone) ? '已冻结' : frozenLoading ? '冻结中...' : '冻结应用' }}
               </button>
               <div class="retest-frozen-tip" v-else>复测模式下已禁用冻结功能</div>
               <div class="frozen-remark-tip" v-if="!isRetestMode">备注请写在冻结理由输入框内</div>
@@ -186,9 +186,10 @@
         <h4>填写入库信息（直接写入数据库）</h4>
         <div class="form-group">
           <label>异常类型</label>
-          <select v-model="form.exception_type" @focus="loadTemplateOptions('异常类型')" @open="loadTemplateOptions('异常类型')">
+          <span v-if="eventResult === 'has_event'" class="auto-normal-tag">正常</span>
+          <select v-else v-model="form.exception_type" @focus="loadTemplateOptions('异常类型')" @open="loadTemplateOptions('异常类型')">
             <option value="" disabled>请选择异常类型</option>
-            <option v-for="opt in exceptionOptions" :key="opt" :value="opt">{{ opt }}</option>
+            <option v-for="opt in exceptionOptions" :key="opt" :value="opt" :disabled="opt === '正常' && eventResult === 'no_event'">{{ opt }}</option>
           </select>
         </div>
         <div class="form-group" v-if="eventResult !== 'no_event'">
@@ -472,7 +473,7 @@
               {{ govImport.importing ? '导入中...' : ' 开始批量导入' }}
             </button>
           </div>
-          <div v-if="govImport.msg" class="gov-fb" :class="govImport.msg.startsWith('') ? 'gov-fb-ok' : 'gov-fb-err'">{{ govImport.msg }}</div>
+          <div v-if="govImport.msg" class="gov-fb" :class="govImport.msg.startsWith('✅') ? 'gov-fb-ok' : 'gov-fb-err'">{{ govImport.msg }}</div>
           <div v-if="govImport.details.length > 0" class="gov-import-details">
             <div v-for="(d, idx) in govImport.details" :key="idx" class="gov-import-detail" :class="'gov-detail-' + d.status">
               <span class="gov-detail-tbl">{{ d.table }}</span>
@@ -515,13 +516,13 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, watch, nextTick, onUnmounted } from 'vue'
+import { ref, reactive, onMounted, watch, nextTick, onUnmounted, onDeactivated } from 'vue'
 import { renderQRToCanvas } from '../utils/qrcode.js'
 import { useTemplateOptions } from '../utils/useTemplateOptions.js'
 import {
   fetchTask, fetchObtain, fetchEvent, fetchAllAttributions, fetchAttribution, fetchRetestBundle,
-  fetchFrozen, uploadFrozenV2, insertRecord, fetchRandomForRetest,
-  fetchDevHistory, saveDevHistory, clearDevHistory, fetchDevRedisStatus, deleteDevHistoryRecord,
+  uploadFrozenV2, insertRecord,
+  fetchDevHistory, saveDevHistory, clearDevHistory, deleteDevHistoryRecord,
   fetchTableList, fetchTableDescribe, createTable, dropTable,
   addColumn, modifyColumn, dropColumn, executeSQL, batchImport,
   stopSecondDelivery
@@ -531,7 +532,7 @@ import { generateCurrentTimestamp, trimApplyTime, toStorageDate } from '../utils
 import { hasRecentAttributionEvent } from '../utils/attribTimeRecheck.js'
 import DevGuide from './DevGuide.vue'
 import PasswordConfirmDialog from './PasswordConfirmDialog.vue'
-const { taskStatus, statusInfo, setTaskStatus, resetTaskStatus } = useAppStatus()
+const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } = useAppStatus()
 const emit = defineEmits(['error', 'record-saved'])
 const currentVersion = ref('')
 const checkVerion = ref('')
@@ -546,7 +547,7 @@ const guideVisible = ref(false)
 const ATTR_TYPES = ['appflyer', 'adjust', 'singular', 'tenjin']
 // const frozenReasonOptions = ['需要iOS17以上','需要登陆后使用，无法注册','卡死在加载页进不去','非英语汉语软件，看不懂','网络检测，无法进入','需要订阅后使用','事件机制成因不明','逻辑混乱，无法正常游玩或使用']
 const MAX_RETRIES = 5
-const { exceptionOptions, remarkTemplateOptions, frozenReasonOptions, loadTemplateOptions, preloadAllTemplateOptions } = useTemplateOptions()
+const { exceptionOptions, remarkTemplateOptions, frozenReasonOptions, frozenRemarkForbidden, loadTemplateOptions, preloadAllTemplateOptions } = useTemplateOptions()
 const downloadUrl = ref('')
 const flushDialogVisible = ref(false)
 const bundleId = ref('')
@@ -582,6 +583,8 @@ let isFrozen = ref('')
 let isSubmit = true
 let retryCount = 0
 let retryTimer = null
+const STATUS_CHECK_DELAY = 800
+let statusCheckTimer = null
 
 const attrStates = reactive({
   appflyer: { bundleId: '', data: [], loading: false, count: null, queried: false },
@@ -723,9 +726,6 @@ async function fetchData() {
       setTaskStatus(json.data.status)
       isSubmit = false
       fillAttrBundleIds(bundleId.value)
-      if (originalCurrentTargetNum.value <= 1 || originalCurrentTargetNum.value === 0) {
-        alert('初始originalCurrentTargetNum数小于等于1或等于0，后续测试期间可能会没有归因，请注意')
-      }
     } else {
       showRetestModal.value = true
     }
@@ -768,9 +768,6 @@ async function fetchByAppId() {
       isSubmit = false
       taskId.value = json.data.id ?? null
       fillAttrBundleIds(bundleId.value)
-      if (originalCurrentTargetNum.value <= 1 || originalCurrentTargetNum.value === 0) {
-        alert('初始originalCurrentTargetNum数小于等于1或等于0，后续测试期间可能会没有归因，请注意')
-      }
     } else {
       emit('error', '接口返回异常：' + (json.resultMsg || '未知错误'))
     }
@@ -807,6 +804,9 @@ function resetState() {
   resetTaskStatus()
   frozenReasonText.value = ''
   frozenReasonSelect.value = ''
+  appIds.value = ''
+  appId.value = ''
+  if (statusCheckTimer) { clearTimeout(statusCheckTimer); statusCheckTimer = null }
   currentVersion.value = ''
   checkVerion.value = ''
   versionMismatch.value = false
@@ -907,11 +907,11 @@ async function queryEvent() {
       } else {
         versionMismatch.value = false
       }
-      eventId.value = eventJson.data.id ?? null
       if (originalCurrentTargetNum.value !== null) {
         if (newCurrent !== originalCurrentTargetNum.value) {
           eventResult.value = 'has_event'
           newCurrentTargetNum.value = newCurrent
+          form.exception_type = '正常'
         } else {
           // currentTargetNum 未变化时，若四个归因接口存在 createTime 与本机时间误差一小时以内的记录，
           // 说明其实是刚产生的事件，改判为“有事件 · 正常”；否则保持“无事件”
@@ -1007,6 +1007,7 @@ async function querySingleAttr(type) {
 }
 
 async function doFrozen() {
+  if (isTaskFrozen.value) { frozenMsg.value = '该应用已被冻结，无法二次冻结'; return }
   if (frozenDone.value) return
   if (!taskId.value) { emit('error', '当前任务缺少 taskId，请点“刷新数据”获取任务或用有效 App ID 生成后再冻结'); return }
   const remark = frozenReasonText.value.trim() || frozenReasonSelect.value
@@ -1042,16 +1043,53 @@ async function doFrozen() {
   }
 }
 
-async function saveToMySQL() {
-  emit('record-saved')
+// 冻结成功后静默拉一次事件接口，用返回的 status 更新徽章（否则 UI 上会停留在"正常"）
+async function silentRefreshTaskStatus() {
+  if (!bundleId.value) return
+  try {
+    const json = await fetchEvent(bundleId.value)
+    if (!json || !json.success || !json.data) {
+      console.warn('静默校验应用状态失败：', json && (json.resultMsg || json.message))
+      return
+    }
+    if (json.data.status === undefined || json.data.status === null) {
+      console.warn('事件接口未返回 status 字段，保留当前应用状态显示')
+      return
+    }
+    setTaskStatus(json.data.status)
+  } catch (e) {
+    console.warn('静默校验应用状态异常：', e.message)
+  }
+}
+
+watch(frozenDone, (val) => {
+  if (!val) return
+  if (statusCheckTimer) clearTimeout(statusCheckTimer)
+  statusCheckTimer = setTimeout(() => {
+    statusCheckTimer = null
+    silentRefreshTaskStatus()
+  }, STATUS_CHECK_DELAY)
+})
+
+async function saveToMySQL(opts) {
+  // 自动化或外部链式调用可传 { silent: true } 抑制阻塞式 alert；手动点击（MouseEvent）不受影响
+  const silent = !!(opts && opts.silent === true)
   if (recordSubmitted.value) return
   if (!form.exception_type.trim()) { emit('error', '请选择异常类型'); return }
+  if (saving.value) return
   saving.value = true
   if (newCurrentTargetNum.value === 0 || newCurrentTargetNum.value === null) {
     attributions.value = []
-    alert('无新增事件token，即使原本的token有归因，也不会被设置在字段内')
+    if (!silent) alert('无新增事件token，即使原本的token有归因，也不会被设置在字段内')
   }
-  let finalRemark = eventResult.value === 'no_event' ? frozenReasonText.value.trim() : form.remark.trim()
+  let finalRemark = ''
+  if (eventResult.value === 'no_event') {
+    const frozenVal = frozenReasonText.value.trim()
+    const forbidden = frozenRemarkForbidden.value || []
+    if (!forbidden.includes(frozenVal)) { finalRemark = frozenVal }
+  } else {
+    finalRemark = form.remark.trim()
+  }
   if (isFrozen.value) {
     finalRemark += isFrozen.value
   }
@@ -1061,12 +1099,15 @@ async function saveToMySQL() {
   if (isRetestMode.value) {
     form.record_data = generateCurrentTimestamp()
   }
+  // '/'-separated 视为最终入库格式（例如 '2026/12/7'），直接透传；'T' 视为 ISO 时间戳；否则按 ISO 日期解析
   const finalRecordData = form.record_data.includes('T')
       ? form.record_data
       : form.record_data.includes('/')
-          ? toStorageDate(form.record_data.split('/').reverse().join('-'))
+          ? form.record_data
           : toStorageDate(form.record_data)
-  const numericAppId = appId.value && !isNaN(Number(appId.value)) ? Number(appId.value) : null
+  // fetchData/fetchByAppId 将上游 appId 写入 appIds；appId 只在 retestFlow 里被赋值。此处兜底两者
+  const rawAppId = appIds.value || appId.value || ''
+  const numericAppId = rawAppId && !isNaN(Number(rawAppId)) ? Number(rawAppId) : null
   try {
     const json = await insertRecord({
       URL: downloadUrl.value,
@@ -1085,6 +1126,7 @@ async function saveToMySQL() {
     if (json.success) {
       recordSubmitted.value = true
       isSubmit = true
+      emit('record-saved')
       await saveToHistory(finalRemark, finalRecordData)
       await loadHistory()
     } else {
@@ -1182,12 +1224,16 @@ function cancelTimer() {
 onMounted(() => {
   timerMsg.value = '计时结束后内容会在这里显示'
   loadHistory()
-
+  preloadAllTemplateOptions()
 })
-onMounted(() => { preloadAllTemplateOptions() })
 onUnmounted(() => {
   cancelTimer()
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
+  if (statusCheckTimer) { clearTimeout(statusCheckTimer); statusCheckTimer = null }
+})
+onDeactivated(() => {
+  cancelTimer()
+  if (statusCheckTimer) { clearTimeout(statusCheckTimer); statusCheckTimer = null }
 })
 
 // ========== 数据治理 Tab 函数（不动） ==========

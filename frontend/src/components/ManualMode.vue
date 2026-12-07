@@ -35,9 +35,6 @@
       <div class="empty-text">当前没有任何测试条目，请输入 App ID 并点击生成按钮</div>
     </div>
 
-    <div v-if="duplicateTip" class="duplicate-tip"><span class="notice-mark" aria-hidden="true">!</span><span>{{ duplicateTip }}</span></div>
-    <div v-if="loading && !downloadUrl" class="loading"><span class="loading-spinner" aria-hidden="true"></span>正在获取数据...</div>
-
     <div class="qr-info-section" v-if="downloadUrl">
       <div class="qr-card">
         <div class="qr-card-header">
@@ -129,14 +126,20 @@
       <h4>填写入库信息（直接写入数据库）</h4>
       <div class="form-group">
         <label>异常类型</label>
-        <select v-model="form.exception_type" @focus="loadTemplateOptions('异常类型')" @open="loadTemplateOptions('异常类型')">
+        <span v-if="eventResult === 'has_event'" class="auto-normal-tag">正常</span>
+        <select v-else v-model="form.exception_type" @focus="loadTemplateOptions('异常类型')" @open="loadTemplateOptions('异常类型')">
           <option value="" disabled>请选择异常类型</option>
-          <option v-for="opt in exceptionOptions" :key="opt" :value="opt">{{ opt }}</option>
+          <option v-for="opt in exceptionOptions" :key="opt" :value="opt" :disabled="opt === '正常' && eventResult === 'no_event'">{{ opt }}</option>
         </select>
       </div>
       <div class="form-group" v-if="eventResult !== 'no_event'">
         <label>备注</label>
-        <textarea v-model="form.remark" placeholder="请输入备注信息"></textarea>
+        <textarea v-model="form.remark" placeholder="手动输入(如果用了模板此处禁填)"></textarea>
+        <br/>
+        <select v-model="form.remark" @focus="loadTemplateOptions('备注模板')" @open="loadTemplateOptions('备注模板')">
+          <option value="" disabled>模板(可选)</option>
+          <option v-for="opt in remarkTemplateOptions" :key="opt" :value="opt">{{ opt }}</option>
+        </select>
       </div>
       <div class="form-grid-2">
         <div class="form-group">
@@ -160,8 +163,8 @@
           <input v-else v-model="form.record_data" />
         </div>
       </div>
-      <button class="btn-save" @click="saveToMySQL" :disabled="saving">
-        {{ saving ? '入库中...' : '直接入库' }}
+      <button class="btn-save" @click="saveToMySQL" :disabled="saving || recordSubmitted">
+        {{ recordSubmitted ? '已入库' : saving ? '入库中...' : '直接入库' }}
       </button>
       <div class="save-success" v-if="saveMsg">{{ saveMsg }}</div>
     </div>
@@ -694,7 +697,7 @@
 </style>
 
 <script setup>
-import {ref, reactive, watch, nextTick, onUnmounted, onMounted} from 'vue'
+import {ref, reactive, watch, nextTick, onUnmounted, onDeactivated, onMounted} from 'vue'
 import { renderQRToCanvas } from '../utils/qrcode.js'
 import { useTemplateOptions } from '../utils/useTemplateOptions.js'
 import { useAppStatus } from '../utils/useAppStatus.js'
@@ -703,17 +706,12 @@ import {
   fetchObtain,
   fetchEvent,
   fetchAllAttributions,
-  fetchFrozen,
   insertRecord,
-  uploadFrozenV2,
-  fetchCountByRecorder
+  uploadFrozenV2
 } from '../api/index.js'
 const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } = useAppStatus()
-const emit = defineEmits(['error'])
-// const exceptionOptions = ['正常','iOS16闪退','iOS13/14/16均闪退','需要iOS18以上','地区不支持','硬件版本过低','超过10分钟0上报','越狱检测','其他','验证已解决']
-// const frozenReasonOptions = ['需要iOS17以上','需要登陆后使用，无法注册','卡死在加载页进不去','非英语汉语软件，看不懂','网络检测，无法进入','需要订阅后使用','事件机制成因不明','逻辑混乱，无法正常游玩或使用']
-const { exceptionOptions, frozenReasonOptions, loadTemplateOptions, preloadAllTemplateOptions } = useTemplateOptions()
-const softwareType=ref('')
+const emit = defineEmits(['error', 'record-saved'])
+const { exceptionOptions, remarkTemplateOptions, frozenReasonOptions, frozenRemarkForbidden, loadTemplateOptions, preloadAllTemplateOptions } = useTemplateOptions()
 const appId = ref('')
 const frozenDone = ref(false)
 const frozenReasonText = ref('')
@@ -738,6 +736,7 @@ const saving = ref(false)
 const saveMsg = ref('')
 const taskId = ref(null)
 const qrCanvas = ref(null)
+const recordSubmitted = ref(false)
 const timerSeconds = ref(30)
 const timerCountdown = ref(0)
 let timerMsg = ref('')
@@ -746,6 +745,9 @@ let isFrozen=ref('')
 const MAX_RETRIES = 5
 let retryCount = 0
 const currentUserRole = ref(localStorage.getItem('accType') || '')
+// 冻结成功后的静默 status 校验：与 AutoMode 保持同款节奏
+const STATUS_CHECK_DELAY = 800
+let statusCheckTimer = null
 const form = reactive(
     {
       exception_type: '',
@@ -759,38 +761,11 @@ function getTodayStr() {
   return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate()
 }
 
-async function fetchDataByName(){
-  const json = await fetchCountByRecorder()
-  if(json.success){
-    alert("用户"+localStorage.getItem('userName') +"已入库"+json.data+"条")
-  }else{
-    alert("获取事件数失败，请联系工作人员")
-  }
-}
-
 function trimApplyTime(raw) {
   if (!raw) return ''
   const idx = raw.indexOf('.')
   return idx > -1 ? raw.substring(0, idx) : raw
 }
-
-// async function renderQR(url) {
-//   await nextTick()
-//   if (url && qrCanvas.value) {
-//     try {
-//       await QRCode.toCanvas(qrCanvas.value, url, {
-//         width: 256,
-//         margin: 2,
-//         color: {
-//           dark: '#000000',
-//           light: '#ffffff'
-//         }
-//       })
-//     } catch (e) { console.error('QR码生成失败:', e) }
-//   }
-// }
-
-watch(downloadUrl, (val) => { renderQR(val) })
 
 async function fetchData() {
   const id = appId.value.trim(); if (!id) return
@@ -804,9 +779,6 @@ async function fetchData() {
       applyTime.value = trimApplyTime(json.data.applyTime || '')
       originalCurrentTargetNum.value = json.data.currentTargetNum ?? null
       setTaskStatus(json.data.status)
-      if(originalCurrentTargetNum.value<=1||originalCurrentTargetNum.value===0){
-        alert("初始originalCurrentTargetNum数小于等于1或等于0，后续测试期间可能会没有归因，请注意")
-      }
     } else {
       emit('error', '接口返回异常：' + (json.resultMsg || '未知错误'))
     }
@@ -848,6 +820,7 @@ async function queryEvent() {
       const newCurrent = eventJson.data.currentTargetNum; eventId.value = eventJson.data.id ?? null
       if (newCurrent !== originalCurrentTargetNum.value) {
         eventResult.value = 'has_event'; newCurrentTargetNum.value = newCurrent
+        form.exception_type = '正常'
       }
       else {
         // currentTargetNum 未变化时，若四个归因接口存在 createTime 与本机时间误差一小时以内的记录，
@@ -936,6 +909,34 @@ async function doFrozen() {
   }
 }
 
+// 冻结成功后静默拉一次事件接口，用返回的 status 更新徽章（否则 UI 上会停留在"正常"）
+async function silentRefreshTaskStatus() {
+  if (!bundleId.value) return
+  try {
+    const json = await fetchEvent(bundleId.value)
+    if (!json || !json.success || !json.data) {
+      console.warn('静默校验应用状态失败：', json && (json.resultMsg || json.message))
+      return
+    }
+    if (json.data.status === undefined || json.data.status === null) {
+      console.warn('事件接口未返回 status 字段，保留当前应用状态显示')
+      return
+    }
+    setTaskStatus(json.data.status)
+  } catch (e) {
+    console.warn('静默校验应用状态异常：', e.message)
+  }
+}
+
+watch(frozenDone, (val) => {
+  if (!val) return
+  if (statusCheckTimer) clearTimeout(statusCheckTimer)
+  statusCheckTimer = setTimeout(() => {
+    statusCheckTimer = null
+    silentRefreshTaskStatus()
+  }, STATUS_CHECK_DELAY)
+})
+
 function generateSubmissionId() {
   const bytes = new Uint8Array(16)
   crypto.getRandomValues(bytes)
@@ -944,15 +945,27 @@ function generateSubmissionId() {
       .join('')
 }
 
-async function saveToMySQL() {
-  emit('record-saved')
+async function saveToMySQL(opts) {
+  // 自动化或外部链式调用可传 { silent: true } 抑制阻塞式 alert；手动点击（MouseEvent）不受影响
+  const silent = !!(opts && opts.silent === true)
+  if (recordSubmitted.value) return
   if (!form.exception_type.trim()) { emit('error', '请选择异常类型'); return }
+  if (saving.value) return
   saving.value = true; saveMsg.value = ''
-  if(newCurrentTargetNum.value===0||newCurrentTargetNum.value===null){
-    attributions.value=[]
-    alert('无新增事件token，即使原本的token有归因，也不会被设置在字段内')
+  if (newCurrentTargetNum.value === 0 || newCurrentTargetNum.value === null) {
+    attributions.value = []
+    if (!silent) alert('无新增事件token，即使原本的token有归因，也不会被设置在字段内')
   }
-  let finalRemark = eventResult.value === 'no_event' ? frozenReasonText.value.trim() : form.remark.trim()
+  let finalRemark = ''
+  if (eventResult.value === 'no_event') {
+    const frozenVal = frozenReasonText.value.trim()
+    const forbidden = frozenRemarkForbidden.value || []
+    if (!forbidden.includes(frozenVal)) {
+      finalRemark = frozenVal
+    }
+  } else {
+    finalRemark = form.remark.trim()
+  }
   if (isFrozen.value) {
     finalRemark += isFrozen.value
   }
@@ -970,6 +983,7 @@ async function saveToMySQL() {
       bundleId: bundleId.value,
       ascribe: (attributions.value || []).join(';'),
       appId: appId.value,
+      taskId: taskId.value,
       event_number: newCurrentTargetNum.value,
       exception_type: form.exception_type.trim(),
       record_data: finalRecordData,
@@ -979,9 +993,11 @@ async function saveToMySQL() {
       submissionId: generateSubmissionId()
     })
     if (json.success) {
-      saveMsg.value = '✅ ' + (json.resultMsg || '入库成功')
+      recordSubmitted.value = true
+      saveMsg.value = '✅ ' + (json.message || json.resultMsg || '入库成功')
+      emit('record-saved')
     }
-    else { emit('error', json.resultMsg || '入库失败') }
+    else { emit('error', json.message || json.resultMsg || '入库失败') }
   } catch (e) { emit('error', '入库请求失败：' + e.message) }
   finally { saving.value = false }
 }
@@ -1010,6 +1026,7 @@ function resetState() {
   frozenDone.value = false
   frozenReasonText.value = ''
   frozenReasonSelect.value = ''
+  recordSubmitted.value = false
   resetTaskStatus()
 }
 
@@ -1042,11 +1059,17 @@ function cancelTimer() {
   timerCountdown.value = 0
   timerMsg.value = ''
 }
-onMounted(() => { preloadAllTemplateOptions() })
-onUnmounted(() => { cancelTimer() })
 onMounted(() => {
+  preloadAllTemplateOptions()
   timerMsg.value='计时结束后内容会在这里显示'
-}
-)
+})
+onUnmounted(() => {
+  cancelTimer()
+  if (statusCheckTimer) { clearTimeout(statusCheckTimer); statusCheckTimer = null }
+})
+onDeactivated(() => {
+  cancelTimer()
+  if (statusCheckTimer) { clearTimeout(statusCheckTimer); statusCheckTimer = null }
+})
 watch(downloadUrl, async (val) => { await nextTick(); renderQRToCanvas(qrCanvas.value, val) })
 </script>

@@ -319,11 +319,17 @@ export function dropColumn(tableName, columnName) {
     }, 15000).then(safeJson)
 }
 
-export function executeSQL(sql, tableName) {
+export function executeSQL(sql, tableName, sourceUrl, sourceUsername, sourcePassword) {
+    const body = { sql, tableName }
+    if (sourceUrl) {
+        body.sourceUrl = sourceUrl
+        body.sourceUsername = sourceUsername || ''
+        body.sourcePassword = sourcePassword || ''
+    }
     return fetchWithTimeout('/api/dev/table/execute-sql', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sql, tableName })
+        body: JSON.stringify(body)
     }, 60000).then(safeJson)
 }
 

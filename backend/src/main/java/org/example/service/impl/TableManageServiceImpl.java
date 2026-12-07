@@ -196,6 +196,11 @@ public class TableManageServiceImpl implements TableManageService {
 
     @Override
     public Result executeSQL(String sql, String tableName) {
+        return executeSQL(sql, tableName, null, null, null);
+    }
+
+    @Override
+    public Result executeSQL(String sql, String tableName, String sourceUrl, String sourceUsername, String sourcePassword) {
         if (sql == null || sql.isBlank()) {
             return Result.fail("SQL语句不能为空");
         }
@@ -205,15 +210,28 @@ public class TableManageServiceImpl implements TableManageService {
                 return Result.fail("禁止执行危险SQL操作：" + keyword);
             }
         }
+        JdbcTemplate target = jdbcTemplate;
+        boolean useRemote = sourceUrl != null && !sourceUrl.isBlank();
+        if (useRemote) {
+            DriverManagerDataSource sourceDs = new DriverManagerDataSource();
+            sourceDs.setDriverClassName("com.mysql.cj.jdbc.Driver");
+            sourceDs.setUrl(sourceUrl);
+            sourceDs.setUsername(sourceUsername != null ? sourceUsername : "");
+            sourceDs.setPassword(sourcePassword != null ? sourcePassword : "");
+            target = new JdbcTemplate(sourceDs);
+        }
         try {
             if (upperSql.startsWith("SELECT") || upperSql.startsWith("SHOW") || upperSql.startsWith("DESCRIBE") || upperSql.startsWith("EXPLAIN")) {
-                List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql);
+                List<Map<String, Object>> rows = target.queryForList(sql);
                 Map<String, Object> data = new LinkedHashMap<>();
                 data.put("rowCount", rows.size());
                 data.put("rows", rows);
                 data.put("sql", sql);
                 return Result.success("查询成功，返回 " + rows.size() + " 行", data);
             } else {
+                if (useRemote) {
+                    return Result.fail("出于安全考虑，仅允许对源数据源执行只读查询（SELECT/SHOW/DESCRIBE/EXPLAIN）");
+                }
                 int affected = jdbcTemplate.update(sql);
                 Map<String, Object> data = new LinkedHashMap<>();
                 data.put("affectedRows", affected);

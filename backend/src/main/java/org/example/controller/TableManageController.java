@@ -75,7 +75,13 @@ public class TableManageController {
     @SensitiveLog(maskParams = {"body"}, logTag = "执行SQL")
     @Timeout(60)
     public Result executeSQL(@RequestBody Map<String, String> body) {
-        return tableManageService.executeSQL(body.get("sql"), body.get("tableName"));
+        return tableManageService.executeSQL(
+                body.get("sql"),
+                body.get("tableName"),
+                body.get("sourceUrl"),
+                body.get("sourceUsername"),
+                body.get("sourcePassword")
+        );
     }
 
     @PostMapping("/batch-import")
