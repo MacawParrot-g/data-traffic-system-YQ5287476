@@ -976,6 +976,7 @@ import {
 import { renderQRToCanvas } from '../utils/qrcode.js'
 import PasswordConfirmDialog from './PasswordConfirmDialog.vue'
 import { useAppStatus } from '../utils/useAppStatus.js'
+import { useAutoFlow } from '../composables/useAutoFlow.js'
 import { hasRecentAttributionEvent } from '../utils/attribTimeRecheck.js'
 const emit = defineEmits(['error'])
 const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } = useAppStatus()
@@ -984,6 +985,7 @@ const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } =
 // const frozenReasonOptions = ['需要iOS17以上','需要登陆后使用，无法注册','卡死在加载页进不去','非英语汉语软件，看不懂','网络检测，无法进入','需要订阅后使用','事件机制成因不明','逻辑混乱，无法正常游玩或使用','iOS16闪退','iOS13/14/16均闪退','需要iOS18以上','地区不支持','硬件版本过低','超过10分钟0上报','越狱检测','其他','验证已解决']
 // const frozenRemarkForbidden = ['iOS16闪退','iOS13/14/16均闪退','需要iOS18以上','地区不支持','硬件版本过低','超过10分钟0上报','越狱检测','其他','验证已解决']
 const { exceptionOptions, remarkTemplateOptions, frozenReasonOptions, frozenRemarkForbidden, loadTemplateOptions, preloadAllTemplateOptions } = useTemplateOptions()
+const { autoFlowEnabled } = useAutoFlow()
 const currentUserRole = ref(localStorage.getItem('accType') || '')
 const lastReportTime = ref('')
 const recordSubmitted = ref(false)
@@ -1517,6 +1519,7 @@ async function doFrozen() {
       frozenDone.value = true
       frozenMsg.value = v2Msg || '冻结成功'
       isFrozen.value = ',已冻结'
+      autoFlowDone = false   // 本次冻结成功后，允许自动评级入库执行一次
     } else {
       frozenMsg.value = '冻结失败' + (v2Msg ? '：' + v2Msg : '')
     }
@@ -1556,7 +1559,73 @@ watch(frozenDone, (val) => {
   }, STATUS_CHECK_DELAY)
 })
 
-async function saveToMySQL() {
+// ===== 冻结后自动化：自动评级(D) + 自动入库 =====
+// 防重入标志：每次冻结成功后由 doFrozen 重置为 false，此处执行后置 true，确保同一次冻结只跑一遍
+let autoFlowDone = false
+
+async function runAutoFlow() {
+  if (autoFlowDone) return
+  if (!bundleId.value) return
+  autoFlowDone = true
+  const reason = (frozenReasonText.value.trim() || frozenReasonSelect.value || '').trim()
+
+  // —— 第 1 步：评级 ——
+  // 先看应用当前有没有评级：已有 D → 跳过；无评级 / A / B / C → 统一设为 D，测试要求与冻结理由一致
+  try {
+    await loadGradeInfo(bundleId.value)
+  } catch (e) {
+    console.warn('自动评级前查询评级失败：', e.message)
+  }
+  const curGrade = gradeData.value && gradeData.value.grade
+  if (curGrade === 'D') {
+    frozenMsg.value = '冻结成功：已有 D 评级，跳过评级，正在自动入库…'
+  } else {
+    try {
+      const gjson = await saveAppGrade(bundleId.value, 'D', currentUserName.value, reason)
+      if (gjson && gjson.success) {
+        // 同步组件内的评级展示（参照 submitGrade 成功分支）
+        gradeData.value = { grade: 'D', recorder: currentUserName.value, remark: reason }
+        bundleIdAlreadyGraded.value = true
+        frozenMsg.value = '冻结成功：已自动评级 D，正在入库…'
+      } else {
+        frozenMsg.value = '自动评级失败：' + ((gjson && (gjson.message || gjson.resultMsg)) || '未知错误') + '，仍继续入库'
+      }
+    } catch (e) {
+      frozenMsg.value = '自动评级异常：' + e.message + '，仍继续入库'
+    }
+  }
+
+  // —— 第 2 步：入库 ——
+  // 异常类型：冻结理由若在「异常类型」列表中则直接选用，否则一律选「其他」
+  if (!recordSubmitted.value) {
+    try {
+      await loadTemplateOptions('异常类型')
+      form.exception_type = exceptionOptions.value.includes(reason) ? reason : '其他'
+      await saveToMySQL({ silent: true })
+      if (recordSubmitted.value) {
+        frozenMsg.value = '冻结后自动评级并入库完成（异常类型：' + form.exception_type + '）'
+      } else {
+        emit('error', '自动入库未完成，请手动检查后重试')
+      }
+    } catch (e) {
+      emit('error', '自动入库异常：' + e.message)
+    }
+  }
+}
+
+// 触发时机：应用状态被确认为「已冻结」(status=-1) 时执行。
+// 守卫：① 自动化开关开启；② 必须是本次会话亲自点击冻结成功(frozenDone)，
+//        避免"进入页面时应用本就已冻结"造成误触发。
+watch(isTaskFrozen, (frozen) => {
+  if (!frozen) return
+  if (!autoFlowEnabled.value) return
+  if (!frozenDone.value) return
+  runAutoFlow()
+})
+
+async function saveToMySQL(opts) {
+  // 自动化流程以 { silent: true } 调用时抑制阻塞式 alert；手动入库不受影响
+  const silent = !!(opts && opts.silent === true)
   // Deleted:emit('record-saved')
   if (recordSubmitted.value) return
   if (!form.exception_type.trim()) { emit('error', '请选择异常类型'); return }
@@ -1565,7 +1634,7 @@ async function saveToMySQL() {
   try {
     if (newCurrentTargetNum.value === 0 || newCurrentTargetNum.value === null) {
       attributions.value = []
-      alert('无新增事件token，即使原本的token有归因，也不会被设置在字段内')
+      if (!silent) alert('无新增事件token，即使原本的token有归因，也不会被设置在字段内')
     }
     let finalRemark = ''
     if (eventResult.value === 'no_event') {

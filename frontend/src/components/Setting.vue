@@ -43,6 +43,26 @@
       </button>
     </section>
 
+    <section class="auto-flow-card">
+      <div class="auto-flow-head">
+        <span class="setting-eyebrow">AUTOMATION</span>
+        <h3 class="auto-flow-title">冻结后自动化</h3>
+        <p class="auto-flow-desc">
+          开启后，在自动模式中冻结应用成功（应用状态变为「已冻结」）时，系统将自动完成后续两步操作：
+        </p>
+        <ol class="auto-flow-steps">
+          <li><strong>自动评级</strong>：若该应用尚无评级、或现有评级为 A / B / C，则统一设为 <strong>D</strong>，并把「测试要求」填写为本次的冻结理由；若已是 D 则跳过。</li>
+          <li><strong>自动入库</strong>：异常类型优先匹配冻结理由（若该理由在「异常类型」列表内则直接选用，否则归为「其他」），随后提交入库。</li>
+        </ol>
+        <p class="auto-flow-hint">关闭时保持原有手动操作流程不变。该开关保存在本地浏览器（localStorage），仅影响当前浏览器。</p>
+      </div>
+      <label class="auto-flow-toggle">
+        <input type="checkbox" :checked="autoFlowEnabled" @change="setAutoFlow($event.target.checked)" />
+        <span class="toggle-track"><i></i></span>
+        <span class="toggle-label">{{ autoFlowEnabled ? '已开启' : '已关闭' }}</span>
+      </label>
+    </section>
+
     <section class="setting-note">
       <div class="note-icon">i</div>
       <div>
@@ -55,7 +75,9 @@
 
 <script setup>
 import { useTheme } from '../composables/useTheme.js'
+import { useAutoFlow } from '../composables/useAutoFlow.js'
 const { currentTheme, themes, meta, setTheme } = useTheme()
+const { autoFlowEnabled, setAutoFlow } = useAutoFlow()
 </script>
 
 <style scoped>
@@ -210,5 +232,99 @@ const { currentTheme, themes, meta, setTheme } = useTheme()
   font-weight: 800;
   color: var(--accent-text);
   background: var(--accent);
+}
+
+/* ===== 冻结后自动化 分区 ===== */
+.auto-flow-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 22px 24px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-sm);
+}
+.auto-flow-head { flex: 1 1 auto; min-width: 0; }
+.auto-flow-title {
+  margin: 8px 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.2px;
+}
+.auto-flow-desc {
+  margin-bottom: 8px;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--text-secondary);
+}
+.auto-flow-steps {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--text-secondary);
+}
+.auto-flow-steps li { margin-bottom: 4px; }
+.auto-flow-steps strong { color: var(--text-primary); font-weight: 700; }
+.auto-flow-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+  opacity: 0.85;
+}
+
+/* 药丸式滑动开关（与 MQPanel 自动刷新开关同款交互） */
+.auto-flow-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.auto-flow-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.toggle-track {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--brd-2);
+  transition: background var(--transition);
+}
+.toggle-track i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surf-white);
+  box-shadow: 0 1px 3px rgba(70, 55, 35, 0.18);
+  transition: transform var(--transition);
+}
+.auto-flow-toggle input:checked + .toggle-track { background: var(--accent); }
+.auto-flow-toggle input:checked + .toggle-track i { transform: translateX(20px); }
+.auto-flow-toggle input:focus-visible + .toggle-track {
+  outline: 2px solid var(--accent-light);
+  outline-offset: 3px;
+}
+.auto-flow-toggle input:checked ~ .toggle-label { color: var(--accent-strong); }
+
+@media (max-width: 640px) {
+  .auto-flow-card { flex-direction: column; gap: 16px; }
 }
 </style>
