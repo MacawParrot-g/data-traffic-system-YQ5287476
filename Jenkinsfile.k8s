@@ -65,8 +65,10 @@ pipeline {
                         if [ -f "${K8S_DIR}/minikube-start.sh" ]; then
                             bash "${K8S_DIR}/minikube-start.sh"
                         else
+                            HC="$(nproc 2>/dev/null || echo 2)"
+                            MC=$([ "${HC}" -gt 4 ] && echo 4 || echo "${HC}")
                             ${MINIKUBE} start \
-                              --driver=docker --cpus=6 --memory=12288 --disk-size=40000 \
+                              --driver=docker --cpus="${MC}" --memory=8192 --disk-size=40000 \
                               --extra-config=apiserver.service-node-port-range=10000-40000 \
                               --ports=19382:19382
                         fi

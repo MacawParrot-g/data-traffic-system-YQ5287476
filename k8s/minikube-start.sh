@@ -19,6 +19,14 @@ DRIVER="${DRIVER:-docker}"   # 单机部署推荐 docker driver
 # 本机没有原生 kubectl，统一通过 `minikube kubectl --` 调用
 KCTL="minikube kubectl --"
 
+# 资源分配：minikube 不允许 --cpus 超过宿主机核数，否则 RSRC_INSUFFICIENT_CORES。
+# 自动取宿主机核数并与 4 取小（留余量给 Jenkins/docker/系统），可用 CPUS/MEMORY/DISK 环境变量覆盖。
+HOST_CPU="$(nproc 2>/dev/null || echo 2)"
+CPUS="${CPUS:-$([ "${HOST_CPU}" -gt 4 ] && echo 4 || echo "${HOST_CPU}")}"
+MEMORY="${MEMORY:-8192}"
+DISK="${DISK:-40000}"
+echo ">>> 本次分配：--cpus=${CPUS} (宿主机 ${HOST_CPU} 核) --memory=${MEMORY}MB --disk-size=${DISK}MB"
+
 echo ">>> 若同名集群已存在，先看状态："
 minikube status -p "${PROFILE}" 2>/dev/null || echo "(尚未创建)"
 
@@ -28,20 +36,20 @@ echo ">>> 启动/复用 minikube（已带 NodePort 范围扩展 + 19382 端口�
 if ! minikube start \
   -p "${PROFILE}" \
   --driver="${DRIVER}" \
-  --cpus=6 \
-  --memory=12288 \
-  --disk-size=40000 \
+  --cpus="${CPUS}" \
+  --memory="${MEMORY}" \
+  --disk-size="${DISK}" \
   --kubernetes-version=stable \
   --extra-config=apiserver.service-node-port-range=10000-40000 \
   --ports=19382:19382 \
   --insecure-registry="" ; then
-    echo ">>> 带 --ports 启动失败（可能 minikube < 1.33 不支持），尝试不带 --ports 启动..."
+    echo ">>> 带 --ports 启动失败，重试不带 --ports（若为资源/其它原因，请对照上面 minikube 的原始报错）"
     minikube start \
       -p "${PROFILE}" \
       --driver="${DRIVER}" \
-      --cpus=6 \
-      --memory=12288 \
-      --disk-size=40000 \
+      --cpus="${CPUS}" \
+      --memory="${MEMORY}" \
+      --disk-size="${DISK}" \
       --kubernetes-version=stable \
       --extra-config=apiserver.service-node-port-range=10000-40000 \
       --insecure-registry="" || {
@@ -49,7 +57,7 @@ if ! minikube start \
         echo "    minikube delete -p ${PROFILE}  然后重跑本脚本"
         exit 1
       }
-    echo "提示：此 minikube 版本不支持 --ports，宿主机/局域网无法直接访问 19382。"
+    echo "提示：已用不带 --ports 的方式启动。若 http://<服务器IP>:19382 访问不通（多为 minikube < 1.33 不支持 --ports），"
     echo "      请安装常驻转发单元： sudo cp k8s/tds-nodeport-forward.service /etc/systemd/system/ \\"
     echo "        sudo systemctl daemon-reload && sudo systemctl enable --now tds-nodeport-forward"
 fi

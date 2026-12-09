@@ -24,7 +24,7 @@
 bash k8s/minikube-start.sh
 ```
 
-脚本已带 `--extra-config=apiserver.service-node-port-range=10000-40000`，并按 64G/17G 主机分配 `--cpus=6 --memory=12288 --disk-size=40000`，同时用 `--ports=19382:19382` 把 NodePort 发布到宿主机（minikube ≥ 1.33；旧版本会自动降级为不带 `--ports` 启动）。
+脚本已带 `--extra-config=apiserver.service-node-port-range=10000-40000`；`--cpus` 会按宿主机核数自动取（用 `nproc` 并与 4 取小，避免 `RSRC_INSUFFICIENT_CORES`），`--memory` 默认 8192MB、`--disk-size` 默认 40000MB，均可用环境变量 `CPUS / MEMORY / DISK` 覆盖。同时用 `--ports=19382:19382` 把 NodePort 发布到宿主机（minikube ≥ 1.33；旧版本会自动降级为不带 `--ports` 启动）。
 
 ## 3. 方式 A：Jenkins 自动部署（推荐）
 
