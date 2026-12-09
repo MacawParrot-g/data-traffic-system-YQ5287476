@@ -184,6 +184,7 @@ import MQPanel from "./components/MQPanel.vue";
 import DataSource from "./components/DataSource.vue";
 import PyScriptPanel from "./components/PyScriptPanel.vue";
 import TemplateManage from "./components/TemplateManage.vue";
+import TestRequireManage from "./components/TestRequireManage.vue";
 import DeepSeekChat from "./components/DeepSeekChat.vue";
 import UrlPreviewPanel from "./components/UrlPreviewPanel.vue";
 import Setting from "./components/Setting.vue";
@@ -231,6 +232,7 @@ const tabIcons = {
   DS: 'C',
   grade: 'G',
   remark: 'R',
+  treq: 'TQ',
   audit: 'U',
   task: 'T',
   URLProc: 'I',
@@ -268,6 +270,7 @@ const componentMap = computed(() => {
   if (accType.value === 'USER' || accType.value === 'ADMIN' || accType.value === 'DEVELOPER') {
     map.grade = GradeManage
     map.remark = TemplateManage
+    map.treq = TestRequireManage
     map.URLProc = UrlPreviewPanel
   }
   if (accType.value === 'USER') {
@@ -294,6 +297,7 @@ const tabs = [
   { key: 'DS', label: 'DeepSeek助手' },
   { key: 'grade', label: '评级管理' },
   { key: 'remark', label: '备注管理' },
+  { key: 'treq', label: '测试要求管理' },
   { key: 'audit', label: '审计日志' },
   { key: 'task', label: '定时任务' },
   { key: 'URLProc', label: 'URL执行器' },

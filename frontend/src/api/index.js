@@ -789,6 +789,41 @@ export function templateWarmUp(ttlSeconds) {
     }, 30000).then(safeJson)
 }
 
+//测试要求(test_require) CRUD —— 评级 A/B/C 下拉可选内容
+export function fetchTestRequireOptions() {
+    return fetchWithTimeout('/api/test-require/options', {}, 15000).then(safeJson)
+}
+
+export function testRequireSearch(params) {
+    return fetchWithTimeout('/api/test-require/manage/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params)
+    }, 30000).then(safeJson)
+}
+
+export function testRequireAdd(content) {
+    return fetchWithTimeout('/api/test-require/manage/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content })
+    }, 15000).then(safeJson)
+}
+
+export function testRequireUpdate(oldContent, content) {
+    return fetchWithTimeout('/api/test-require/manage/update', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ oldContent, content })
+    }, 15000).then(safeJson)
+}
+
+export function testRequireDelete(content) {
+    return fetchWithTimeout('/api/test-require/manage/delete?content=' + encodeURIComponent(content), {
+        method: 'DELETE'
+    }, 15000).then(safeJson)
+}
+
 //新的停止下发接口
 export function stopSecondDelivery(appId, updateVersion) {
     return fetchWithTimeout('/api/proxy/current-version', {

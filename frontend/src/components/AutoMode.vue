@@ -266,6 +266,34 @@
       <div class="modal-box grade-modal-box">
         <div class="modal-title">应用评级</div>
         <div class="grade-modal-url" :title="bundleId">{{ bundleId }}</div>
+
+        <div class="grade-modal-info">
+          <div class="gmi-version" v-if="currentVersion || checkVerion">
+            <div class="gmi-label">版本比对</div>
+            <div class="version-value">
+              <span class="ver-item">current: {{ currentVersion || '-' }}</span>
+              <span class="ver-item">check: {{ checkVerion || '-' }}</span>
+              <span class="ver-mismatch" v-if="versionMismatch">版本不一致</span>
+            </div>
+            <button v-if="versionMismatch && !isRetestMode" class="btn-stop-delivery" @click="stopDelivery" :disabled="stopDeliveryLoading">
+              {{ stopDeliveryLoading ? '停止中...' : '停止二次下发' }}
+            </button>
+            <div class="retest-frozen-tip" v-else-if="versionMismatch && isRetestMode">复测模式数据源为本地Redis，已禁用停止下发功能</div>
+            <div class="stop-delivery-msg" v-if="stopDeliveryMsg">{{ stopDeliveryMsg }}</div>
+          </div>
+          <div class="gmi-event" v-if="eventResult === 'has_event'">
+            <div class="gmi-label">最新 currentTargetNum</div>
+            <div class="event-value highlight">{{ newCurrentTargetNum }}</div>
+            <div class="event-compare">
+              原始值：<span class="diff">{{ originalCurrentTargetNum }}</span> → 最新值：<span class="diff">{{ newCurrentTargetNum }}</span>
+            </div>
+            <div class="attribution-tags" v-if="attributions.length > 0">
+              <span class="attr-tag" v-for="attr in attributions" :key="attr" :class="attr">{{ attr }}</span>
+            </div>
+            <div class="no-attribution" v-else>无归因</div>
+          </div>
+        </div>
+
         <div class="grade-form-group">
           <label>评级等级</label>
           <div class="grade-options">
@@ -274,12 +302,26 @@
         </div>
         <div class="grade-form-group">
           <label>测试要求 / 备注</label>
-          <textarea v-model="gradeForm.remark" placeholder="输入该应用的测试要求，或从下方备注库选择..." rows="3"></textarea>
-          <select class="grade-remark-select" v-model="gradeRemarkSelect" @focus="loadTemplateOptions('冻结理由')" @change="gradeForm.remark = gradeRemarkSelect">
-            <option value="">从备注库选择（与冻结理由共用，可直接手动输入）</option>
-            <option v-for="opt in frozenReasonOptions" :key="opt" :value="opt">{{ opt }}</option>
-          </select>
-          <div class="grade-remark-lib-tip">选择备注库条目将覆盖上方输入框内容，作为本次评级的测试要求</div>
+          <template v-if="isABCGrade">
+            <select class="grade-remark-select" v-model="gradeForm.remark" @focus="loadTestRequireOptions()">
+              <option value="" disabled>请选择测试要求（仅可选已录入内容）</option>
+              <option v-for="opt in testRequireOptions" :key="opt" :value="opt">{{ opt }}</option>
+            </select>
+            <div class="grade-remark-lib-tip">A/B/C 级的测试要求只能从「测试要求管理」中预先录入的内容里选择；如需新增/修改请前往该页面。</div>
+            <label class="grw-toggle" :title="writeRequireToRemark ? '开启后，本次选择的测试要求内容将写入数据条的备注字段' : '默认关闭：测试要求仅作为评级记录，不写入数据条备注'">
+              <input type="checkbox" v-model="writeRequireToRemark" />
+              <span class="grw-pill" aria-hidden="true"></span>
+              <span class="grw-label">将测试要求写入数据条备注</span>
+            </label>
+          </template>
+          <template v-else>
+            <textarea v-model="gradeForm.remark" placeholder="输入该应用的测试要求，或从下方备注库选择..." rows="3"></textarea>
+            <select class="grade-remark-select" v-model="gradeRemarkSelect" @focus="loadTemplateOptions('冻结理由')" @change="gradeForm.remark = gradeRemarkSelect">
+              <option value="">从备注库选择（与冻结理由共用，可直接手动输入）</option>
+              <option v-for="opt in frozenReasonOptions" :key="opt" :value="opt">{{ opt }}</option>
+            </select>
+            <div class="grade-remark-lib-tip">选择备注库条目将覆盖上方输入框内容，作为本次评级的测试要求</div>
+          </template>
         </div>
         <div class="grade-form-group">
           <label>评分人</label>
@@ -911,6 +953,22 @@
 .grade-remark-select { margin-top: 8px; }
 .grade-disabled-input { color: var(--text-secondary); background: var(--surf-beige); }
 .grade-remark-lib-tip { margin-top: 6px; color: var(--text-tertiary); font-size: 9px; line-height: 1.6; }
+.grade-modal-info { margin-bottom: 14px; padding: 11px 12px; background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 11px; }
+.grade-modal-info .gmi-version + .gmi-event { margin-top: 11px; padding-top: 11px; border-top: 1px dashed var(--border-color); }
+.gmi-label { margin-bottom: 7px; color: var(--text-secondary); font-size: 10px; font-weight: 650; letter-spacing: .02em; }
+.gmi-version .version-value { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 11px; }
+.gmi-version .ver-item { padding: 4px 8px; color: var(--text-secondary); background: var(--panel-muted); border: 1px solid var(--border-color); border-radius: 7px; font-family: var(--font-mono); }
+.gmi-version .ver-mismatch { padding: 4px 8px; color: var(--tx-danger2); background: var(--danger-soft); border: 1px solid var(--brd-8); border-radius: 7px; font-weight: 700; }
+.gmi-event .event-value { color: var(--text-primary); font-family: var(--font-mono); font-size: 18px; font-weight: 700; }
+.gmi-event .event-value.highlight { color: var(--success); }
+.grw-toggle { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 6px 10px; background: var(--surf-white); border: 1px solid var(--border-color); border-radius: 9px; cursor: pointer; user-select: none; }
+.grw-toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+.grw-pill { position: relative; flex: 0 0 auto; width: 34px; height: 18px; background: var(--border-color); border-radius: 999px; transition: background 160ms ease; }
+.grw-pill::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; background: #fff; border-radius: 50%; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform 160ms ease; }
+.grw-toggle input:checked + .grw-pill { background: var(--accent); }
+.grw-toggle input:checked + .grw-pill::after { transform: translateX(16px); }
+.grw-toggle input:focus-visible + .grw-pill { box-shadow: 0 0 0 3px var(--accent-glow); }
+.grw-label { color: var(--text-secondary); font-size: 10px; font-weight: 600; }
 .grade-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .btn-grade-save { color: var(--accent-text); background: var(--accent); border-color: var(--accent-strong); }
 .grade-detail-overlay {
@@ -975,7 +1033,7 @@
   .grade-detail-modal { padding: 20px; border-radius: 17px; }
 }
 </style>
-<script setup>import { ref, reactive, onMounted, onDeactivated, watch, nextTick, onUnmounted } from 'vue'
+<script setup>import { ref, reactive, computed, onMounted, onDeactivated, watch, nextTick, onUnmounted } from 'vue'
 import {
   fetchTask,
   fetchEvent,
@@ -996,7 +1054,8 @@ import {
   getExportDownloadUrl,
   fetchInventoryCount,
   fetchRealtimeStats,
-  fetchCheckVersion
+  fetchCheckVersion,
+  fetchTestRequireOptions
 } from '../api/index.js'
 import { renderQRToCanvas } from '../utils/qrcode.js'
 import PasswordConfirmDialog from './PasswordConfirmDialog.vue'
@@ -1083,6 +1142,23 @@ const gradeSaving = ref(false)
 const gradeMsg = ref('')
 const currentUserName = ref(localStorage.getItem('userName') || '')
 const gradeForm = reactive({ grade: '', remark: '' })
+// A/B/C 级「测试要求」数据源（来自 test_require 表），以及"将测试要求写入数据条备注"开关（默认关闭）
+const testRequireOptions = ref([])
+const testRequireLoaded = ref(false)
+const writeRequireToRemark = ref(false)
+const isABCGrade = computed(() => ['A', 'B', 'C'].includes(gradeForm.grade))
+async function loadTestRequireOptions(force = false) {
+  if (testRequireLoaded.value && !force) return
+  try {
+    const json = await fetchTestRequireOptions()
+    if (json.success) {
+      testRequireOptions.value = json.data || []
+      testRequireLoaded.value = true
+    }
+  } catch (e) {
+    console.error('测试要求选项加载失败:', e)
+  }
+}
 const quickExportPolling = ref(false)
 const currentUser = currentUserName
 const showGradeDetailModal = ref(false)
@@ -1129,7 +1205,21 @@ function generateCurrentTimestamp() {
 watch(showGradeModal, (val) => {
   if (val) {
     loadTemplateOptions('冻结理由')
+    writeRequireToRemark.value = false
+    loadTestRequireOptions()
     gradeRemarkSelect.value = frozenReasonOptions.value.includes(gradeForm.remark) ? gradeForm.remark : ''
+  }
+})
+
+watch(() => gradeForm.grade, (g) => {
+  if (['A', 'B', 'C'].includes(g)) {
+    loadTestRequireOptions()
+    // A/B/C 只允许选已录入的测试要求内容，非列表值清空避免误带自由文本
+    if (gradeForm.remark && !testRequireOptions.value.includes(gradeForm.remark)) {
+      gradeForm.remark = ''
+    }
+  } else {
+    writeRequireToRemark.value = false
   }
 })
 
@@ -1489,6 +1579,7 @@ function resetState() {
   versionForm.appId = ''; versionForm.bundleId = ''; versionForm.checkVersion = ''
   gradeForm.grade = ''; gradeForm.remark = ''
   gradeRemarkSelect.value = ''
+  writeRequireToRemark.value = false
   // 轮询自动入库：切任务/刷新时清干净，防止定时器与评级等待态残留
   if (pollTickTimer) { clearTimeout(pollTickTimer); pollTickTimer = null }
   pollActive.value = false
@@ -1706,6 +1797,10 @@ async function saveToMySQL(opts) {
       }
     } else {
       finalRemark = form.remark.trim()
+    }
+    // 评级弹窗开启"将测试要求写入数据条备注"时（仅 A/B/C 生效）：用测试要求内容覆盖记录备注
+    if (writeRequireToRemark.value && ['A', 'B', 'C'].includes(gradeForm.grade) && gradeForm.remark.trim()) {
+      finalRemark = gradeForm.remark.trim()
     }
     if (isFrozen.value) {
       finalRemark += isFrozen.value
