@@ -30,7 +30,7 @@ if ! minikube start \
   --driver="${DRIVER}" \
   --cpus=6 \
   --memory=12288 \
-  --disk=40000 \
+  --disk-size=40000 \
   --kubernetes-version=stable \
   --extra-config=apiserver.service-node-port-range=10000-40000 \
   --ports=19382:19382 \
@@ -41,7 +41,7 @@ if ! minikube start \
       --driver="${DRIVER}" \
       --cpus=6 \
       --memory=12288 \
-      --disk=40000 \
+      --disk-size=40000 \
       --kubernetes-version=stable \
       --extra-config=apiserver.service-node-port-range=10000-40000 \
       --insecure-registry="" || {
