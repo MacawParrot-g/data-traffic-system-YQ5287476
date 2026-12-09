@@ -1,6 +1,12 @@
 pipeline {
     agent any
 
+    options {
+        timestamps()
+        disableConcurrentBuilds()   // 同一 Job 不允许并发
+        lock('tds-docker-daemon')   // 跨 Job 互斥：与 Jenkinsfile.k8s 共用同一把锁，二者绝不并发
+    }
+
     environment {
         // === 后端配置（用 Commit SHA 做标签，避免覆盖产生悬空） ===
         GIT_COMMIT_SHORT = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
@@ -159,18 +165,25 @@ pipeline {
     // post 块必须放在 stages 的外面，和 stages 同级
     post {
         always {
-            echo '>>> 智能清理 Docker 资源...'
+            echo '>>> 安全清理 Docker 资源（仅限本项目，绝不全局 prune，避免误删 minikube）'
             sh '''
-                # 1. 清理构建缓存和停止的容器
-                docker builder prune -f --filter "until=24h" || true
-                docker container prune -f || true
+                # 1) 只删除本项目的停止容器（容器名前缀 tds-），绝不用 `docker container prune`
+                #    —— 全局 prune 会把处于 stopped 状态的 minikube 容器一起删掉，导致集群/manifest 丢失
+                docker ps -aq --filter "name=tds-" --filter "status=exited" | xargs -r docker rm || true
 
-                # 2. 智能清理镜像：保留最新的 3 个 myapp-backend 镜像，删除其余的
-                echo ">>> 清理旧的 myapp-backend 镜像，仅保留最新 3 个..."
-                docker images myapp-backend --format "{{.Tag}} {{.ID}}" | sort | head -n -3 | awk '{print $2}' | xargs -r docker rmi -f || true
-                
-                # 3. 清理其他悬空镜像
-                docker image prune -f || true
+                # 2) 只清理旧的 myapp-backend / tds-nginx 镜像：按创建时间保留最近 3 个，
+                #    按镜像 ID 去重，且不加 -f（正在被容器使用的镜像不会被删）；绝不碰其它仓库，不用 image prune
+                for repo in myapp-backend tds-nginx; do
+                    docker images "$repo" --format '{{.ID}}\t{{.CreatedAt}}' \
+                      | sort -k2 -r \
+                      | awk '!seen[$1]++' \
+                      | tail -n +4 \
+                      | awk '{print $1}' \
+                      | xargs -r docker rmi || true
+                done
+
+                # 3) 构建缓存：带时间过滤，仅清旧缓存，不影响镜像与 minikube
+                docker builder prune -f --filter "until=48h" || true
             '''
             cleanWs()
         }

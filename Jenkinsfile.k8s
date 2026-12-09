@@ -1,0 +1,223 @@
+// ============================================================================
+// Jenkinsfile.k8s —— 基于 minikube 的 Kubernetes 部署流水线
+// 复用现有全局凭证（与 docker-compose 版 Jenkinsfile 完全相同的 credential id）。
+//
+// 与原 Jenkinsfile 的关键区别（针对你之前遇到的"重启后 minikube manifest 消失"）：
+//   1) 绝不做 docker container/image 全局 prune，避免误删处于 stopped 状态的 minikube 容器/镜像；
+//   2) 清理只按镜像名精确删除旧版本 myapp-backend / tds-nginx，且跳过当前 tag；
+//   3) 不做 cleanWs() 全清工作区（防止误删未纳入 git 的 k8s 清单），改为只清理渲染临时目录。
+// ============================================================================
+pipeline {
+    agent any
+
+    environment {
+        NS            = 'traffic-data-system'
+        K8S_DIR       = 'k8s'
+        RENDER_DIR    = 'k8s-rendered'
+        // 可按需在 Jenkins 全局工具/PATH 中提供；默认直接调用命令
+        // 服务器上没有原生 kubectl，统一走 `minikube kubectl --`；
+        // 下方 sh 步骤里的 ${KUBECTL} 都是不加引号的，会做词分割成三段（minikube / kubectl / --）
+        KUBECTL       = 'minikube kubectl --'
+        MINIKUBE      = 'minikube'
+        MAVEN_CACHE   = '/opt/jenkins-cache/.m2/repository'
+        NPM_CACHE     = '/opt/jenkins-cache/node_modules'
+        DOCKER_BUILDKIT = '1'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()   // 同一 Job 不允许并发
+        lock('tds-docker-daemon')   // 跨 Job 互斥：与 docker-compose 版 Jenkinsfile 共用同一把锁，二者绝不并发
+    }
+
+    parameters {
+        booleanParam(name: 'FORCE_ROLLOUT', defaultValue: true,
+                     description: '即使镜像 tag 未变，也强制 rollout restart 后端/nginx')
+    }
+
+    stages {
+        stage('1. 拉取代码') {
+            steps {
+                // 注意：不要用 git clean -fd（会删掉未提交的清单/渲染产物），只重置已跟踪文件
+                sh 'git reset --hard HEAD'
+                checkout scm
+                sh 'git log -1 --oneline'
+                script {
+                    env.GIT_SHA = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+                    env.BACKEND_IMAGE = "myapp-backend:${env.GIT_SHA}"
+                    env.NGINX_IMAGE   = "tds-nginx:${env.GIT_SHA}"
+                    echo ">>> 本次镜像标签: ${env.BACKEND_IMAGE} / ${env.NGINX_IMAGE}"
+                }
+            }
+        }
+
+        stage('2. 环境自检') {
+            steps {
+                sh '''
+                    set -e
+                    echo ">>> 校验 docker / minikube 可用（kubectl 通过 minikube kubectl -- 提供）"
+                    docker version >/dev/null
+                    ${MINIKUBE} version
+                    ${KUBECTL} version --client
+                    echo ">>> 确保 minikube 处于运行状态"
+                    if ! ${MINIKUBE} status >/dev/null 2>&1; then
+                        echo ">>> minikube 未运行，带 NodePort 范围扩展重新拉起（否则 19382 会被默认范围拒绝）"
+                        if [ -f "${K8S_DIR}/minikube-start.sh" ]; then
+                            bash "${K8S_DIR}/minikube-start.sh"
+                        else
+                            ${MINIKUBE} start \
+                              --driver=docker --cpus=6 --memory=12288 --disk=40000 \
+                              --extra-config=apiserver.service-node-port-range=10000-40000 \
+                              --ports=19382:19382
+                        fi
+                    fi
+                    ${KUBECTL} get nodes -o wide
+                '''
+            }
+        }
+
+        stage('3. 并行构建前后端镜像') {
+            parallel {
+                stage('后端') {
+                    steps {
+                        dir('backend') {
+                            sh """
+                                mkdir -p ${MAVEN_CACHE}
+                                mvn clean package -DskipTests -Dmaven.repo.local=${MAVEN_CACHE}
+                                docker build --force-rm -t ${BACKEND_IMAGE} -t myapp-backend:dev .
+                            """
+                        }
+                    }
+                }
+                stage('前端') {
+                    steps {
+                        dir('frontend') {
+                            sh """
+                                if [ -d "${NPM_CACHE}" ] && [ -s "${NPM_CACHE}/.package-lock.json" ]; then
+                                    echo "缓存命中"; cp -r ${NPM_CACHE}/* ./node_modules/ 2>/dev/null || true
+                                fi
+                                npm install
+                                mkdir -p ${NPM_CACHE}; cp -rf node_modules/* ${NPM_CACHE}/
+                                npm run build
+                            """
+                            // 与 docker-compose 一致：nginx 镜像构建上下文是 frontend，Dockerfile 用 deploy/Dockerfile
+                            sh "docker build --force-rm -t ${NGINX_IMAGE} -t tds-nginx:dev -f deploy/Dockerfile ."
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('4. 加载镜像到 minikube') {
+            steps {
+                // 把刚构建的镜像导入 minikube 节点，避免集群去 registry 拉不存在的私有镜像
+                sh '''
+                    set -e
+                    ${MINIKUBE} image load ${BACKEND_IMAGE}
+                    ${MINIKUBE} image load myapp-backend:dev
+                    ${MINIKUBE} image load ${NGINX_IMAGE}
+                    ${MINIKUBE} image load tds-nginx:dev
+                    echo ">>> minikube 节点内镜像："
+                    ${MINIKUBE} image ls | grep -E "myapp-backend|tds-nginx" || true
+                '''
+            }
+        }
+
+        stage('5. 应用 Secret / ConfigMap / 命名空间') {
+            steps {
+                // —— 复用现有全局凭证生成名为 tds-secrets 的 Secret（幂等 apply，不写死到仓库）——
+                withCredentials([
+                    string(credentialsId: 'tds-mysql-root-pwd',  variable: 'MYSQL_ROOT_PWD'),
+                    string(credentialsId: 'tds-mysql-user',      variable: 'MYSQL_USER_VAL'),
+                    string(credentialsId: 'tds-mysql-user-pwd',  variable: 'MYSQL_USER_PWD'),
+                    string(credentialsId: 'tds-rabbitmq-user',   variable: 'RABBITMQ_USER_VAL'),
+                    string(credentialsId: 'tds-rabbitmq-pwd',    variable: 'RABBITMQ_PWD'),
+                    string(credentialsId: 'tds-upstream-base-url', variable: 'UPSTREAM_URL'),
+                    string(credentialsId: 'tds-deepseek-api-key',  variable: 'DEEPSEEK_API_KEY_VAL')
+                ]) {
+                    sh '''
+                        set -e
+                        ${KUBECTL} apply -f ${K8S_DIR}/00-namespace.yaml
+                        ${KUBECTL} -n ${NS} create secret generic tds-secrets \
+                            --from-literal=MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PWD}" \
+                            --from-literal=MYSQL_USER="${MYSQL_USER_VAL}" \
+                            --from-literal=MYSQL_PASSWORD="${MYSQL_USER_PWD}" \
+                            --from-literal=RABBITMQ_USER="${RABBITMQ_USER_VAL}" \
+                            --from-literal=RABBITMQ_PASSWORD="${RABBITMQ_PWD}" \
+                            --from-literal=UPSTREAM_BASE_URL="${UPSTREAM_URL}" \
+                            --from-literal=DEEPSEEK_API_KEY="${DEEPSEEK_API_KEY_VAL}" \
+                            --dry-run=client -o yaml | ${KUBECTL} apply -f -
+                        ${KUBECTL} apply -f ${K8S_DIR}/01-configmap.yaml
+                    '''
+                }
+            }
+        }
+
+        stage('6. 渲染并应用工作负载清单') {
+            steps {
+                // 把 :dev 占位 tag 替换成 git sha，得到与本次构建一致的镜像引用
+                sh '''
+                    set -e
+                    rm -rf ${RENDER_DIR}; mkdir -p ${RENDER_DIR}
+                    for f in ${K8S_DIR}/*.yaml; do
+                        base=$(basename "$f")
+                        case "$base" in
+                            02-secrets.example.yaml) echo "跳过示例 Secret 模板"; continue ;;
+                        esac
+                        sed -e "s|myapp-backend:dev|${BACKEND_IMAGE}|g" \
+                            -e "s|tds-nginx:dev|${NGINX_IMAGE}|g" "$f" > "${RENDER_DIR}/${base}"
+                    done
+                    # 按依赖顺序 apply：底座 -> DB/MQ -> backend -> nginx
+                    ${KUBECTL} apply -f ${RENDER_DIR}/10-mysql.yaml
+                    ${KUBECTL} apply -f ${RENDER_DIR}/20-redis.yaml
+                    ${KUBECTL} apply -f ${RENDER_DIR}/30-rabbitmq.yaml
+                    ${KUBECTL} apply -f ${RENDER_DIR}/40-backend.yaml
+                    ${KUBECTL} apply -f ${RENDER_DIR}/50-nginx.yaml
+                '''
+            }
+        }
+
+        stage('7. 等待滚动完成') {
+            steps {
+                sh '''
+                    set -e
+                    ${KUBECTL} -n ${NS} rollout status statefulset/mysql    --timeout=300s
+                    ${KUBECTL} -n ${NS} rollout status statefulset/redis     --timeout=120s
+                    ${KUBECTL} -n ${NS} rollout status statefulset/rabbitmq  --timeout=180s
+                    ${KUBECTL} -n ${NS} rollout status deployment/backend    --timeout=300s
+                    ${KUBECTL} -n ${NS} rollout status deployment/nginx      --timeout=120s
+                    if [ "${FORCE_ROLLOUT}" = "true" ]; then
+                        ${KUBECTL} -n ${NS} rollout restart deployment/backend
+                        ${KUBECTL} -n ${NS} rollout status  deployment/backend --timeout=300s
+                    fi
+                    echo ">>> 集群 Pod 状态："
+                    ${KUBECTL} -n ${NS} get pods -o wide
+                    URL=$(${MINIKUBE} service nginx -n ${NS} --url 2>/dev/null | tail -n1 || true)
+                    NODEIP=$(${KUBECTL} get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+                    echo ">>> 访问入口: http://${NODEIP}:19382  (minikube service url: ${URL})"
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            echo '>>> 精确清理旧镜像（绝不做全局 prune，保护 minikube 容器/镜像）'
+            sh '''
+                # 只清理已退出的 tds-* 容器（绝不 docker container prune，避免误删 minikube 节点容器）
+                docker ps -aq --filter "name=tds-" --filter "status=exited" | xargs -r docker rm || true
+                # 仅删除本机 docker 里旧的 myapp-backend / tds-nginx，按镜像 ID 去重后保留最近 3 个；
+                # 用不带 -f 的 rmi，仍被运行中容器/minikube 引用的镜像会被安全跳过
+                for repo in myapp-backend tds-nginx; do
+                    docker images "$repo" --format '{{.ID}}\t{{.CreatedAt}}' \
+                      | sort -k2 -r | awk '!seen[$1]++' | tail -n +4 | awk '{print $1}' \
+                      | xargs -r docker rmi || true
+                done
+                # 只清理本次渲染临时目录，不用 cleanWs() 以免误删清单/工作区
+                rm -rf ${RENDER_DIR} || true
+            '''
+        }
+        failure { echo '❌ K8s 流水线执行失败' }
+        success { echo "✅ K8s 部署成功，镜像标签: ${env.GIT_SHA}" }
+    }
+}

@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: traffic-data-system
+  labels:
+    app.kubernetes.io/part-of: tds
+    app.kubernetes.io/managed-by: jenkins-k8s
