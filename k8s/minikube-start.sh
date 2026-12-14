@@ -38,37 +38,37 @@ echo ">>> 本次分配：--cpus=${CPUS} (宿主机 ${HOST_CPU} 核) --memory=${M
 echo ">>> 若同名集群已存在，先看状态："
 minikube status -p "${PROFILE}" 2>/dev/null || echo "(尚未创建)"
 
-# 预拉 kicbase 基础镜像：minikube 默认把"拉镜像+起容器+等 sshd"整个塞进 360s 超时里，
-# 国内直连 gcr.io 慢就会 DRV_CREATE_TIMEOUT。先手动 pull，start 阶段就能秒过。
-BASE_IMAGE="${BASE_IMAGE:-gcr.io/k8s-minikube/kicbase:v0.0.50}"
-echo ">>> 预拉基础镜像 ${BASE_IMAGE}（可能耗时较久，失败也不阻塞后续）"
-docker pull "${BASE_IMAGE}" || echo "  (pull 失败，若已配 registry mirror 或已有本地镜像可忽略)"
+# 国内镜像源：让 kicbase 和控制面镜像(etcd/coredns/kube-apiserver)都走阿里云，
+# 避免直连 gcr.io/registry.k8s.io 太慢耗尽 minikube 的 provisioning 窗口(GUEST_PROVISION/DRV_CREATE_TIMEOUT)。
+# 设为空字符串可禁用（回退官方源）。可用 IMAGE_MIRROR_COUNTRY 覆盖。
+IMAGE_MIRROR_COUNTRY="${IMAGE_MIRROR_COUNTRY:-cn}"
+# 仅当显式指定 BASE_IMAGE 时才预拉并覆盖；否则交给 mirror-country 预设。
+BASE_IMAGE="${BASE_IMAGE:-}"
+if [ -n "${BASE_IMAGE}" ]; then
+  echo ">>> 预拉基础镜像 ${BASE_IMAGE}（失败也不阻塞）"
+  docker pull "${BASE_IMAGE}" || echo "  (pull 失败，若已配 mirror 或已有本地镜像可忽略)"
+fi
 
-echo ">>> 启动/复用 minikube（已带 NodePort 范围扩展 + 19382 端口发布）"
+# 组装公共启动参数
+COMMON_ARGS=(
+  -p "${PROFILE}"
+  --driver="${DRIVER}"
+  --cpus="${CPUS}"
+  --memory="${MEMORY}"
+  --disk-size="${DISK}"
+  --kubernetes-version=stable
+  --extra-config=apiserver.service-node-port-range=10000-40000
+  --insecure-registry=""
+)
+[ -n "${IMAGE_MIRROR_COUNTRY}" ] && COMMON_ARGS+=( --image-mirror-country="${IMAGE_MIRROR_COUNTRY}" )
+[ -n "${BASE_IMAGE}" ] && COMMON_ARGS+=( --base-image="${BASE_IMAGE}" )
+
+echo ">>> 启动/复用 minikube（NodePort 范围扩展 + 19382 端口发布 + 国内镜像源）"
 # 若集群已存在，start 会沿用原有 extra-config；如需改范围需 delete 后重建。
 # --ports 需 minikube >= 1.33；旧版本不认识该 flag 会报错，届时降级为不带 --ports 并提示改用 systemd 转发。
-if ! minikube start \
-  -p "${PROFILE}" \
-  --driver="${DRIVER}" \
-  --cpus="${CPUS}" \
-  --memory="${MEMORY}" \
-  --disk-size="${DISK}" \
-  --kubernetes-version=stable \
-  --extra-config=apiserver.service-node-port-range=10000-40000 \
-  --ports=19382:19382 \
-  --base-image="${BASE_IMAGE}" \
-  --insecure-registry="" ; then
+if ! minikube start "${COMMON_ARGS[@]}" --ports=19382:19382 ; then
     echo ">>> 带 --ports 启动失败，重试不带 --ports（若为资源/其它原因，请对照上面 minikube 的原始报错）"
-    minikube start \
-      -p "${PROFILE}" \
-      --driver="${DRIVER}" \
-      --cpus="${CPUS}" \
-      --memory="${MEMORY}" \
-      --disk-size="${DISK}" \
-      --kubernetes-version=stable \
-      --extra-config=apiserver.service-node-port-range=10000-40000 \
-      --base-image="${BASE_IMAGE}" \
-      --insecure-registry="" || {
+    minikube start "${COMMON_ARGS[@]}" || {
         echo "!!! 启动失败。若此前已用默认 NodePort 范围建过集群，请执行："
         echo "    minikube delete -p ${PROFILE}  然后重跑本脚本"
         exit 1
