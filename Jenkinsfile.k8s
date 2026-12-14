@@ -19,6 +19,8 @@ pipeline {
         // 下方 sh 步骤里的 ${KUBECTL} 都是不加引号的，会做词分割成三段（minikube / kubectl / --）
         KUBECTL       = 'minikube kubectl --'
         MINIKUBE      = 'minikube'
+        // 显式指定 minikube 家目录，避开 Jenkins agent 的 /var/jenkins_home（宿主机可能不存在→HOST_HOME_MKDIR）
+        MINIKUBE_HOME = '/opt/minikube-home'
         MAVEN_CACHE   = '/opt/jenkins-cache/.m2/repository'
         NPM_CACHE     = '/opt/jenkins-cache/node_modules'
         DOCKER_BUILDKIT = '1'
@@ -59,6 +61,13 @@ pipeline {
                     docker version >/dev/null
                     ${MINIKUBE} version
                     ${KUBECTL} version --client
+                    echo ">>> 确保 minikube 家目录存在且可写（避开 /var/jenkins_home 不存在的坑）"
+                    if ! mkdir -p "${MINIKUBE_HOME}" 2>/dev/null || [ ! -w "${MINIKUBE_HOME}" ]; then
+                        echo ">>> ${MINIKUBE_HOME} 不可写，降级到工作区下的 .minikube-home"
+                        export MINIKUBE_HOME="${WORKSPACE}/.minikube-home"
+                        mkdir -p "${MINIKUBE_HOME}"
+                    fi
+                    echo ">>> 实际使用的 MINIKUBE_HOME=${MINIKUBE_HOME}"
                     echo ">>> 确保 minikube 处于运行状态"
                     if ! ${MINIKUBE} status >/dev/null 2>&1; then
                         echo ">>> minikube 未运行，带 NodePort 范围扩展重新拉起（否则 19382 会被默认范围拒绝）"

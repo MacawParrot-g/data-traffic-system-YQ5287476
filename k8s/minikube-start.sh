@@ -19,6 +19,14 @@ DRIVER="${DRIVER:-docker}"   # 单机部署推荐 docker driver
 # 本机没有原生 kubectl，统一通过 `minikube kubectl --` 调用
 KCTL="minikube kubectl --"
 
+# minikube 家目录：默认走 /opt/minikube-home，避免 Jenkins agent 的 /var/jenkins_home 不存在导致 HOST_HOME_MKDIR
+export MINIKUBE_HOME="${MINIKUBE_HOME:-/opt/minikube-home}"
+if ! mkdir -p "${MINIKUBE_HOME}" 2>/dev/null || [ ! -w "${MINIKUBE_HOME}" ]; then
+  export MINIKUBE_HOME="${HOME:-/tmp}/.minikube-home"
+  mkdir -p "${MINIKUBE_HOME}"
+fi
+echo ">>> MINIKUBE_HOME=${MINIKUBE_HOME}"
+
 # 资源分配：minikube 不允许 --cpus 超过宿主机核数，否则 RSRC_INSUFFICIENT_CORES。
 # 自动取宿主机核数并与 4 取小（留余量给 Jenkins/docker/系统），可用 CPUS/MEMORY/DISK 环境变量覆盖。
 HOST_CPU="$(nproc 2>/dev/null || echo 2)"
