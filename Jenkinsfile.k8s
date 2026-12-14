@@ -35,6 +35,8 @@ pipeline {
     parameters {
         booleanParam(name: 'FORCE_ROLLOUT', defaultValue: true,
                      description: '即使镜像 tag 未变，也强制 rollout restart 后端/nginx')
+        booleanParam(name: 'SKIP_MINIKUBE_START', defaultValue: false,
+                     description: 'true=跳过 minikube 启动/拉镜像，假定集群已手动起好，直接进构建部署；false=集群没跑时自动调 minikube-start.sh 拉起')
     }
 
     stages {
@@ -68,18 +70,31 @@ pipeline {
                         mkdir -p "${MINIKUBE_HOME}"
                     fi
                     echo ">>> 实际使用的 MINIKUBE_HOME=${MINIKUBE_HOME}"
-                    echo ">>> 确保 minikube 处于运行状态"
-                    if ! ${MINIKUBE} status >/dev/null 2>&1; then
-                        echo ">>> minikube 未运行，带 NodePort 范围扩展重新拉起（否则 19382 会被默认范围拒绝）"
+                    echo ">>> 检查 minikube 集群是否已可达（以 get nodes 实际结果为准，而非 start 退出码）"
+                    if ${KUBECTL} get nodes >/dev/null 2>&1; then
+                        echo ">>> 集群已在运行，跳过启动/拉镜像，直接进入构建"
+                    elif [ "${SKIP_MINIKUBE_START}" = "true" ]; then
+                        echo "!!! SKIP_MINIKUBE_START=true 但集群当前不可达（get nodes 失败）"
+                        echo "    请先手动把集群起好（bash k8s/minikube-start.sh 且确认 get nodes 为 Ready），再重跑"
+                        ${KUBECTL} get nodes || true
+                        exit 1
+                    else
+                        echo ">>> 集群未运行，尝试拉起（NodePort 范围扩展 + 19382 端口发布 + 国内镜像源）"
                         if [ -f "${K8S_DIR}/minikube-start.sh" ]; then
-                            bash "${K8S_DIR}/minikube-start.sh"
+                            bash "${K8S_DIR}/minikube-start.sh" || echo ">>> start 脚本返回非零，继续用 get nodes 校验真实状态"
                         else
                             HC="$(nproc 2>/dev/null || echo 2)"
                             MC=$([ "${HC}" -gt 4 ] && echo 4 || echo "${HC}")
                             ${MINIKUBE} start \
                               --driver=docker --cpus="${MC}" --memory=8192 --disk-size=40000 \
                               --extra-config=apiserver.service-node-port-range=10000-40000 \
-                              --ports=19382:19382
+                              --image-mirror-country=cn --ports=19382:19382 || \
+                              echo ">>> start 返回非零，继续用 get nodes 校验真实状态"
+                        fi
+                        # 关键：只要节点实际可达就算通过（容器健康但 start 报 provisioning 超时的情况）
+                        if ! ${KUBECTL} get nodes >/dev/null 2>&1; then
+                            echo "!!! 拉起后集群仍不可达，请手动排查：minikube logs / docker logs minikube"
+                            exit 1
                         fi
                     fi
                     ${KUBECTL} get nodes -o wide

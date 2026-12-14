@@ -38,16 +38,14 @@ echo ">>> 本次分配：--cpus=${CPUS} (宿主机 ${HOST_CPU} 核) --memory=${M
 echo ">>> 若同名集群已存在，先看状态："
 minikube status -p "${PROFILE}" 2>/dev/null || echo "(尚未创建)"
 
-# 国内镜像源：让 kicbase 和控制面镜像(etcd/coredns/kube-apiserver)都走阿里云，
-# 避免直连 gcr.io/registry.k8s.io 太慢耗尽 minikube 的 provisioning 窗口(GUEST_PROVISION/DRV_CREATE_TIMEOUT)。
-# 设为空字符串可禁用（回退官方源）。可用 IMAGE_MIRROR_COUNTRY 覆盖。
-IMAGE_MIRROR_COUNTRY="${IMAGE_MIRROR_COUNTRY:-cn}"
-# 仅当显式指定 BASE_IMAGE 时才预拉并覆盖；否则交给 mirror-country 预设。
-BASE_IMAGE="${BASE_IMAGE:-}"
-if [ -n "${BASE_IMAGE}" ]; then
-  echo ">>> 预拉基础镜像 ${BASE_IMAGE}（失败也不阻塞）"
-  docker pull "${BASE_IMAGE}" || echo "  (pull 失败，若已配 mirror 或已有本地镜像可忽略)"
-fi
+# 国内镜像源（可选）：设为 cn 会让 kicbase 和控制面镜像都走阿里云。
+# 但你本地已缓存 gcr.io 的 kicbase，默认留空以复用本地镜像、避免换源反而重拉。
+# 若控制面镜像(etcd/coredns/kube-apiserver)在节点里拉得慢，再手动 `IMAGE_MIRROR_COUNTRY=cn bash ...`。
+IMAGE_MIRROR_COUNTRY="${IMAGE_MIRROR_COUNTRY:-}"
+# 基础镜像：默认用你已缓存的这张（本地已存在则 docker pull 秒返回、不会重下）。
+BASE_IMAGE="${BASE_IMAGE:-gcr.io/k8s-minikube/kicbase:v0.0.50}"
+echo ">>> 预拉基础镜像 ${BASE_IMAGE}（本地已缓存则秒回，失败也不阻塞）"
+docker pull "${BASE_IMAGE}" || echo "  (pull 失败，本地已有镜像可忽略)"
 
 # 组装公共启动参数
 COMMON_ARGS=(
