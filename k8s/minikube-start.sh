@@ -30,6 +30,13 @@ echo ">>> 本次分配：--cpus=${CPUS} (宿主机 ${HOST_CPU} 核) --memory=${M
 echo ">>> 若同名集群已存在，先看状态："
 minikube status -p "${PROFILE}" 2>/dev/null || echo "(尚未创建)"
 
+# 预拉 kicbase 基础镜像：minikube 默认把"拉镜像+起容器+等 sshd"整个塞进 360s 超时里，
+# 国内直连 gcr.io 慢就会 DRV_CREATE_TIMEOUT。先手动 pull，start 阶段就能秒过。
+BASE_IMAGE="${BASE_IMAGE:-gcr.io/k8s-minikube/kicbase:v0.0.50}"
+MINIKUBE_TIMEOUT="${MINIKUBE_TIMEOUT:-15m0s}"
+echo ">>> 预拉基础镜像 ${BASE_IMAGE}（可能耗时较久，失败也不阻塞后续）"
+docker pull "${BASE_IMAGE}" || echo "  (pull 失败，若已配 registry mirror 或已有本地镜像可忽略)"
+
 echo ">>> 启动/复用 minikube（已带 NodePort 范围扩展 + 19382 端口发布）"
 # 若集群已存在，start 会沿用原有 extra-config；如需改范围需 delete 后重建。
 # --ports 需 minikube >= 1.33；旧版本不认识该 flag 会报错，届时降级为不带 --ports 并提示改用 systemd 转发。
@@ -42,6 +49,8 @@ if ! minikube start \
   --kubernetes-version=stable \
   --extra-config=apiserver.service-node-port-range=10000-40000 \
   --ports=19382:19382 \
+  --base-image="${BASE_IMAGE}" \
+  --timeout="${MINIKUBE_TIMEOUT}" \
   --insecure-registry="" ; then
     echo ">>> 带 --ports 启动失败，重试不带 --ports（若为资源/其它原因，请对照上面 minikube 的原始报错）"
     minikube start \
@@ -52,6 +61,8 @@ if ! minikube start \
       --disk-size="${DISK}" \
       --kubernetes-version=stable \
       --extra-config=apiserver.service-node-port-range=10000-40000 \
+      --base-image="${BASE_IMAGE}" \
+      --timeout="${MINIKUBE_TIMEOUT}" \
       --insecure-registry="" || {
         echo "!!! 启动失败。若此前已用默认 NodePort 范围建过集群，请执行："
         echo "    minikube delete -p ${PROFILE}  然后重跑本脚本"
