@@ -426,11 +426,11 @@ onBeforeUnmount(() => {
 .th-url { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-remark { max-width: 260px; }
 .th-empty-row { padding: 28px; text-align: center; color: var(--text-tertiary); }
-.attr-tag { display: inline-block; margin: 1px 4px 1px 0; padding: 2px 7px; border-radius: 6px; font-size: 9px; font-weight: 700; font-family: var(--font-mono); }
-.attr-tag.appflyer { color: #2e7d4f; background: rgba(46,158,91,0.14); }
-.attr-tag.adjust { color: #b4611d; background: rgba(224,122,47,0.16); }
-.attr-tag.singular { color: #3a6f9e; background: rgba(106,169,216,0.18); }
-.attr-tag.tenjin { color: #6b3fd4; background: rgba(139,92,246,0.16); }
+.attr-tag { display: inline-flex; align-items: center; margin: 1px 4px 1px 0; padding: 2px 8px; border: 1px solid transparent; border-radius: 6px; font-size: 9px; font-weight: 750; font-family: var(--font-mono); }
+.attr-tag.appflyer { color: #2e7d4f; background: rgba(46,158,91,0.14); border-color: rgba(46,158,91,0.32); }
+.attr-tag.adjust { color: #b4611d; background: rgba(224,122,47,0.16); border-color: rgba(224,122,47,0.34); }
+.attr-tag.singular { color: #3a6f9e; background: rgba(106,169,216,0.18); border-color: rgba(106,169,216,0.36); }
+.attr-tag.tenjin { color: #6b3fd4; background: rgba(139,92,246,0.16); border-color: rgba(139,92,246,0.34); }
 
 .th-btn { display: inline-flex; align-items: center; min-height: 34px; padding: 7px 15px; color: var(--text-secondary); background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 9px; font-size: 11px; font-weight: 650; cursor: pointer; transition: background 150ms ease, filter 150ms ease, opacity 150ms ease; }
 .th-btn:hover:not(:disabled) { background: var(--surf-white); }

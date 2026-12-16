@@ -997,6 +997,11 @@
 .grw-toggle input:checked + .grw-pill::after { background: var(--accent-text, #fff); transform: translateX(16px); }
 .grw-toggle input:focus-visible + .grw-pill { box-shadow: 0 0 0 3px var(--accent-glow); }
 .grw-label { color: var(--text-secondary); font-size: 10px; font-weight: 600; }
+/* 主题修正：暗黑/玻璃下未选中时轨道与滑块都是深色会糊在一起，这里只调颜色拉开对比 */
+:root[data-theme="dark"] .grw-pill { background: #4a4a55; }
+:root[data-theme="dark"] .grw-pill::after { background: #f0ece3; border-color: #5c5c68; }
+:root[data-theme="glass"] .grw-pill { background: rgba(70,82,98,0.4); }
+:root[data-theme="glass"] .grw-pill::after { background: #ffffff; border-color: rgba(255,255,255,0.75); }
 /* ===== A/B/C 自定义测试要求输入 ===== */
 .grade-custom-label { display: block; margin: 12px 0 6px; color: var(--text-secondary); font-size: 10px; font-weight: 650; }
 .grade-custom-input { width: 100%; min-height: 60px; padding: 9px 11px; color: var(--text-primary); background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 9px; outline: none; font-size: 11px; line-height: 1.7; resize: vertical; }

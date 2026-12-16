@@ -1042,6 +1042,103 @@ function formatAppIdTime(timeStr) {
   return timeStr.replace('T', ' ').substring(0, 19)
 }
 
+// 归因字段（ascribe）以分号分隔多个平台名，拆成数组供逐项渲染成彩色小框
+function splitAscribe(v) {
+  if (!v) return []
+  return String(v).split(';').map(s => s.trim()).filter(Boolean)
+}
+
+// ===== bundleId 悬浮冻结状态小窗 =====
+// 上游 data.status 约定：1=正常，-1=已冻结，其余=无状态（见 utils/useAppStatus.js）
+const freezeTip = reactive({
+  visible: false,
+  x: 0,
+  y: 0,
+  bundleId: '',
+  loading: false,
+  data: null,
+  statusText: '',
+  statusCls: '',
+  frozenTime: '',
+  reason: ''
+})
+// 按 bundleId 缓存联网结果，避免同一行反复 hover 重复请求
+const freezeCache = {}
+
+function positionFreezeTip(e) {
+  // 小窗跟随鼠标右下，靠近视口边缘时向内收，避免溢出
+  const pad = 14
+  const w = 260, h = 150
+  let x = e.clientX + pad
+  let y = e.clientY + pad
+  if (typeof window !== 'undefined') {
+    if (x + w > window.innerWidth - 8) x = e.clientX - w - pad
+    if (y + h > window.innerHeight - 8) y = window.innerHeight - h - 8
+  }
+  freezeTip.x = Math.max(8, x)
+  freezeTip.y = Math.max(8, y)
+}
+
+async function showFreezeTip(item, e) {
+  const bid = item && item.bundleId
+  if (!bid) return
+  freezeTip.bundleId = bid
+  freezeTip.visible = true
+  positionFreezeTip(e)
+
+  // 命中缓存直接展示
+  if (freezeCache[bid]) {
+    applyFreezeData(freezeCache[bid])
+    return
+  }
+
+  freezeTip.loading = true
+  freezeTip.data = null
+  freezeTip.statusText = ''
+  freezeTip.statusCls = ''
+  freezeTip.frozenTime = ''
+  freezeTip.reason = ''
+  try {
+    const json = await fetchEvent(bid)
+    if (json && json.success && json.data) {
+      freezeCache[bid] = json.data
+      // 若在请求期间鼠标已移开/切换到别行，则不渲染
+      if (freezeTip.visible && freezeTip.bundleId === bid) applyFreezeData(json.data)
+    } else if (freezeTip.visible && freezeTip.bundleId === bid) {
+      freezeTip.statusText = '无状态'
+      freezeTip.statusCls = 'ft-unknown'
+    }
+  } catch (err) {
+    if (freezeTip.visible && freezeTip.bundleId === bid) {
+      freezeTip.statusText = '查询失败'
+      freezeTip.statusCls = 'ft-unknown'
+    }
+  } finally {
+    if (freezeTip.bundleId === bid) freezeTip.loading = false
+  }
+}
+
+function applyFreezeData(data) {
+  freezeTip.data = data
+  const s = Number(data.status)
+  if (s === -1) {
+    freezeTip.statusText = '已冻结'
+    freezeTip.statusCls = 'ft-frozen'
+  } else if (s === 1) {
+    freezeTip.statusText = '正常'
+    freezeTip.statusCls = 'ft-normal'
+  } else {
+    freezeTip.statusText = '无状态'
+    freezeTip.statusCls = 'ft-unknown'
+  }
+  freezeTip.frozenTime = formatAppIdTime(data.frozenTime)
+  freezeTip.reason = data.remark || ''
+}
+
+function hideFreezeTip() {
+  freezeTip.visible = false
+}
+
 async function loadSystemInfo() {
   sysLoading.value = true
   try {
@@ -1489,7 +1586,9 @@ watch(activeTab, async (newTab) => {
                 </td>
                 <td class="cell-mono">
                   <template v-if="editingRow === index"><input v-model="editBuffer.bundleId" class="cell-edit-input" /></template>
-                  <template v-else>{{ item.bundleId }}</template>
+                  <template v-else>
+                    <span class="bundle-hover" @mouseenter="showFreezeTip(item, $event)" @mouseleave="hideFreezeTip">{{ item.bundleId }}</span>
+                  </template>
                 </td>
                 <td>
                   <template v-if="editingRow === index">
@@ -1498,7 +1597,10 @@ watch(activeTab, async (newTab) => {
                       <option v-for="opt in ATTR_OPTIONS" :key="opt" :value="opt">{{ opt }}</option>
                     </select>
                   </template>
-                  <template v-else>{{ item.ascribe || '-' }}</template>
+                  <template v-else>
+                    <span v-for="a in splitAscribe(item.ascribe)" :key="a" class="attr-tag" :class="a">{{ a }}</span>
+                    <span v-if="splitAscribe(item.ascribe).length === 0">-</span>
+                  </template>
                 </td>
                 <td class="cell-num">
                   <template v-if="editingRow === index"><input v-model.number="editBuffer.event_number" type="number" class="cell-edit-input cell-edit-input-sm" /></template>
@@ -1989,6 +2091,31 @@ watch(activeTab, async (newTab) => {
         </div>
       </div>
     </div>
+
+    <Teleport to="body">
+      <div
+        v-if="freezeTip.visible"
+        class="freeze-tip"
+        :style="{ left: freezeTip.x + 'px', top: freezeTip.y + 'px' }"
+      >
+        <div class="ft-head">
+          <span class="ft-bid mono">{{ freezeTip.bundleId }}</span>
+          <span v-if="freezeTip.loading" class="ft-loading">查询中…</span>
+          <span
+            v-else-if="freezeTip.data"
+            class="ft-status"
+            :class="freezeTip.statusCls"
+          >{{ freezeTip.statusText }}</span>
+          <span v-else class="ft-status ft-unknown">无状态</span>
+        </div>
+        <template v-if="freezeTip.data && !freezeTip.loading">
+          <div class="ft-row"><span class="ft-k">App ID</span><span class="ft-v mono">{{ freezeTip.data.appId ?? '-' }}</span></div>
+          <div class="ft-row"><span class="ft-k">冻结时间</span><span class="ft-v mono">{{ freezeTip.frozenTime || '-' }}</span></div>
+          <div class="ft-row"><span class="ft-k">冻结原因</span><span class="ft-v">{{ freezeTip.reason || '无' }}</span></div>
+        </template>
+        <div v-else-if="!freezeTip.loading" class="ft-empty">未获取到该应用的实时状态</div>
+      </div>
+    </Teleport>
 
   </div>
 </template>
@@ -2572,4 +2699,46 @@ select.form-input { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .admin-page * { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- 归因彩色小框（appflyer绿 / adjust橙 / singular蓝 / tenjin紫）---------- */
+.mono { font-family: var(--font-mono, ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace); }
+.attr-tag {
+  display: inline-flex; align-items: center;
+  margin: 1px 4px 1px 0; padding: 2px 8px;
+  border: 1px solid transparent; border-radius: 6px;
+  font-size: 9px; font-weight: 750; line-height: 1.5;
+  font-family: var(--font-mono, ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+}
+.attr-tag.appflyer { color: #2e7d4f; background: rgba(46,158,91,0.14); border-color: rgba(46,158,91,0.32); }
+.attr-tag.adjust   { color: #b4611d; background: rgba(224,122,47,0.16); border-color: rgba(224,122,47,0.34); }
+.attr-tag.singular { color: #3a6f9e; background: rgba(106,169,216,0.18); border-color: rgba(106,169,216,0.36); }
+.attr-tag.tenjin   { color: #6b3fd4; background: rgba(139,92,246,0.16); border-color: rgba(139,92,246,0.34); }
+
+/* ---------- bundleId 悬浮提示触发区 ---------- */
+.bundle-hover { cursor: help; border-bottom: 1px dashed var(--text-tertiary, #999); }
+.bundle-hover:hover { color: var(--accent, #c96a45); }
+
+/* ---------- 冻结状态悬浮小窗（Teleport 到 body，故用 fixed 定位）---------- */
+.freeze-tip {
+  position: fixed; z-index: 9999; width: 248px;
+  padding: 10px 12px; border-radius: 12px;
+  background: var(--bg-card, #fffdf9);
+  border: 1px solid var(--border-color, #e7e0d5);
+  box-shadow: 0 12px 32px rgba(40, 30, 20, 0.22);
+  color: var(--text-primary, #2a2620);
+  font-size: 12px; line-height: 1.6;
+  pointer-events: none; user-select: none;
+  animation: tdm-dom-in 160ms cubic-bezier(.22,.61,.36,1) both;
+}
+.ft-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding-bottom: 7px; border-bottom: 1px solid var(--border-color, #ece5da); }
+.ft-bid { font-size: 11px; font-weight: 700; word-break: break-all; color: var(--text-secondary, #6a6258); }
+.ft-status { flex: 0 0 auto; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.ft-status.ft-normal { color: #2e7d4f; background: rgba(46,158,91,0.16); }
+.ft-status.ft-frozen { color: #b23b3b; background: rgba(200,70,70,0.18); }
+.ft-status.ft-unknown { color: #8a857c; background: rgba(140,135,125,0.16); }
+.ft-loading { flex: 0 0 auto; font-size: 10px; color: var(--text-tertiary, #a49c90); }
+.ft-row { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
+.ft-k { flex: 0 0 58px; color: var(--text-tertiary, #9a9288); font-size: 11px; }
+.ft-v { flex: 1 1 auto; word-break: break-all; color: var(--text-primary, #2a2620); }
+.ft-empty { color: var(--text-tertiary, #a49c90); font-size: 11px; text-align: center; padding: 4px 0; }
 </style>

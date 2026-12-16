@@ -18,6 +18,10 @@ import {
 
 const emit = defineEmits(['error'])
 const ATTR_OPTIONS = ['appflyer', 'adjust', 'singular', 'tenjin']
+function splitAscribe(v) {
+  if (!v) return []
+  return String(v).split(';').map(s => s.trim()).filter(Boolean)
+}
 
 const selectedAscribe = ref('')
 const dateFrom = ref(getTodayDateStr())
@@ -561,7 +565,10 @@ onUnmounted(() => { stopPolling() })
                 <option v-for="opt in ATTR_OPTIONS" :key="opt" :value="opt">{{ opt }}</option>
               </select>
             </template>
-            <template v-else>{{ item.ascribe || '-' }}</template>
+            <template v-else>
+              <span v-for="a in splitAscribe(item.ascribe)" :key="a" class="attr-tag" :class="a">{{ a }}</span>
+              <span v-if="splitAscribe(item.ascribe).length === 0">-</span>
+            </template>
           </td>
           <td class="cell-num">
             <template v-if="editingRow === index"><input v-model.number="editBuffer.event_number" type="number" class="cell-edit-input cell-edit-input-sm" /></template>
@@ -800,6 +807,11 @@ onUnmounted(() => { stopPolling() })
 .radio-tag.adjust::before { background: #b5651d; }
 .radio-tag.singular::before { background: #3a6ea5; }
 .radio-tag.tenjin::before { background: #6b4fa6; }
+.attr-tag { display: inline-flex; align-items: center; margin: 1px 4px 1px 0; padding: 2px 8px; border: 1px solid transparent; border-radius: 6px; font-size: 9px; font-weight: 750; font-family: var(--font-mono); }
+.attr-tag.appflyer { color: #2e7d4f; background: rgba(46,158,91,0.14); border-color: rgba(46,158,91,0.32); }
+.attr-tag.adjust { color: #b4611d; background: rgba(224,122,47,0.16); border-color: rgba(224,122,47,0.34); }
+.attr-tag.singular { color: #3a6f9e; background: rgba(106,169,216,0.18); border-color: rgba(106,169,216,0.36); }
+.attr-tag.tenjin { color: #6b3fd4; background: rgba(139,92,246,0.16); border-color: rgba(139,92,246,0.34); }
 .radio-tag input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .radio-tag:hover { color: var(--accent-strong); border-color: var(--accent-light); }
 .radio-tag.active { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 1px 0 var(--inset-hi); }

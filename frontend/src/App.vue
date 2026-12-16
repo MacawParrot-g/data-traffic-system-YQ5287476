@@ -756,6 +756,8 @@ async function fetchTodayCount() {
 :root[data-theme="dark"] .attr-tag.adjust, :root[data-theme="glass"] .attr-tag.adjust { background:#b5651d !important; border-color:#b5651d !important; }
 :root[data-theme="dark"] .attr-tag.singular, :root[data-theme="glass"] .attr-tag.singular { background:#3a6ea5 !important; border-color:#3a6ea5 !important; }
 :root[data-theme="dark"] .attr-tag.tenjin, :root[data-theme="glass"] .attr-tag.tenjin { background:#6b4fa6 !important; border-color:#6b4fa6 !important; }
+/* 归因色锁定配套：暗色/玻璃主题下背景被强制为实色，文字统一转白，避免深色字压深色底看不见 */
+:root[data-theme="dark"] .attr-tag, :root[data-theme="glass"] .attr-tag { color:#fff !important; }
 
 /* ---------- 非线性动画：DOM 变化入场 + 视图切换 ---------- */
 @keyframes tdm-dom-in { from { opacity:0; transform: translateY(8px) scale(.985); } to { opacity:1; transform:none; } }
