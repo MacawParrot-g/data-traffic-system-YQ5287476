@@ -188,6 +188,7 @@ import TestRequireManage from "./components/TestRequireManage.vue";
 import DeepSeekChat from "./components/DeepSeekChat.vue";
 import UrlPreviewPanel from "./components/UrlPreviewPanel.vue";
 import Setting from "./components/Setting.vue";
+import TestHistory from "./components/TestHistory.vue";
 import { useTheme } from './composables/useTheme.js'
 import { createAutoAnimator } from './utils/autoAnimate.js'
 
@@ -233,6 +234,7 @@ const tabIcons = {
   grade: 'G',
   remark: 'R',
   treq: 'TQ',
+  thist: 'TS',
   audit: 'U',
   task: 'T',
   URLProc: 'I',
@@ -272,6 +274,7 @@ const componentMap = computed(() => {
     map.remark = TemplateManage
     map.treq = TestRequireManage
     map.URLProc = UrlPreviewPanel
+    map.thist = TestHistory
   }
   if (accType.value === 'USER') {
     map.data = DataVisitable
@@ -298,6 +301,7 @@ const tabs = [
   { key: 'grade', label: '评级管理' },
   { key: 'remark', label: '备注管理' },
   { key: 'treq', label: '测试要求管理' },
+  { key: 'thist', label: '测试历史' },
   { key: 'audit', label: '审计日志' },
   { key: 'task', label: '定时任务' },
   { key: 'URLProc', label: 'URL执行器' },

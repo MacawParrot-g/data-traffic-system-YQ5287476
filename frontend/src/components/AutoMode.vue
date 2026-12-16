@@ -307,7 +307,9 @@
               <option value="" disabled>请选择测试要求（仅可选已录入内容）</option>
               <option v-for="opt in testRequireOptions" :key="opt" :value="opt">{{ opt }}</option>
             </select>
-            <div class="grade-remark-lib-tip">A/B/C 级的测试要求只能从「测试要求管理」中预先录入的内容里选择；如需新增/修改请前往该页面。</div>
+            <div class="grade-remark-lib-tip">A/B/C 级的测试要求可从「测试要求管理」中预先录入的内容里选择；如需新增/修改请前往该页面。</div>
+            <label class="grade-custom-label">自定义测试要求（可选，填写后优先于上方下拉）</label>
+            <textarea class="grade-custom-input" v-model="gradeForm.customRemark" placeholder="在此手动输入本次的测试要求 / 备注内容，若填写则覆盖下拉选择并作为最终写入内容…" rows="3"></textarea>
             <label class="grw-toggle" :title="writeRequireToRemark ? '开启后，本次选择的测试要求内容将写入数据条的备注字段' : '默认关闭：测试要求仅作为评级记录，不写入数据条备注'">
               <input type="checkbox" v-model="writeRequireToRemark" />
               <span class="grw-pill" aria-hidden="true"></span>
@@ -350,6 +352,32 @@
         <div class="grade-detail-footer">
           <button class="btn-modal btn-cancel" @click="showGradeDetailModal = false">关闭</button>
         </div>
+      </div>
+    </div>
+    <div class="modal-overlay dedup-overlay" v-if="showDedupModal">
+      <div class="modal-box dedup-modal-box">
+        <div class="dedup-badge">重复应用</div>
+        <h3 class="modal-title">该应用近期已被你测试过</h3>
+        <p class="modal-desc">检测到当前任务与「测试历史」重复，请确认接下来如何处理。选择「刷掉」不会入库，选择「冻结不入库」将冻结并评级 D 但跳过数据入库。</p>
+        <div class="dedup-info-card">
+          <div class="dedup-info-row"><span class="dedup-k">Bundle ID</span><span class="dedup-v mono">{{ dedupInfo?.bundleId || '-' }}</span></div>
+          <div class="dedup-info-row"><span class="dedup-k">历史命中次数</span><span class="dedup-v">{{ dedupInfo?.count ?? 1 }} 次</span></div>
+          <div class="dedup-info-row"><span class="dedup-k">上次测试时间</span><span class="dedup-v">{{ dedupInfo?.lastApplyTime || dedupInfo?.lastCreateTime || '-' }}</span></div>
+          <div class="dedup-info-row"><span class="dedup-k">距今间隔</span><span class="dedup-v accent">{{ dedupInfo?.intervalText || '-' }}</span></div>
+        </div>
+        <div class="dedup-url" v-if="dedupInfo?.downloadUrl">{{ dedupInfo.downloadUrl }}</div>
+        <div class="dedup-reason-wrap">
+          <label class="grade-custom-label">冻结理由（仅「冻结不入库」需要）</label>
+          <input class="grade-custom-input" type="text" v-model="dedupReasonText" placeholder="填写冻结理由后点击「冻结不入库」…" />
+        </div>
+        <div class="modal-actions dedup-actions">
+          <button class="btn-modal btn-retest" @click="onDedupRetest">重新测试</button>
+          <button class="btn-modal btn-cancel" @click="onDedupDiscard">刷掉（不入库，换下一条）</button>
+          <button class="btn-modal btn-dedup-freeze" @click="onDedupFreezeNoInsert" :disabled="dedupFrozenLoading">
+            {{ dedupFrozenLoading ? '冻结中...' : '冻结不入库' }}
+          </button>
+        </div>
+        <div v-if="dedupFrozenLoading" class="feedback feedback-ok" style="margin-top:10px">正在冻结并评级 D，随后自动刷新下一条（跳过入库）…</div>
       </div>
     </div>
     <PasswordConfirmDialog
@@ -961,14 +989,33 @@
 .gmi-version .ver-mismatch { padding: 4px 8px; color: var(--tx-danger2); background: var(--danger-soft); border: 1px solid var(--brd-8); border-radius: 7px; font-weight: 700; }
 .gmi-event .event-value { color: var(--text-primary); font-family: var(--font-mono); font-size: 18px; font-weight: 700; }
 .gmi-event .event-value.highlight { color: var(--success); }
-.grw-toggle { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 6px 10px; background: var(--surf-white); border: 1px solid var(--border-color); border-radius: 9px; cursor: pointer; user-select: none; }
-.grw-toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+.grw-toggle { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 6px 10px; background: var(--surf-white); border: 1px solid var(--border-color); border-radius: 9px; cursor: pointer; user-select: none; }
+.grw-toggle input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; }
 .grw-pill { position: relative; flex: 0 0 auto; width: 34px; height: 18px; background: var(--border-color); border-radius: 999px; transition: background 160ms ease; }
-.grw-pill::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; background: #fff; border-radius: 50%; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform 160ms ease; }
+.grw-pill::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; background: var(--surf-white, #fff); border: 1px solid var(--border-color); border-radius: 50%; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform 160ms ease; }
 .grw-toggle input:checked + .grw-pill { background: var(--accent); }
-.grw-toggle input:checked + .grw-pill::after { transform: translateX(16px); }
+.grw-toggle input:checked + .grw-pill::after { background: var(--accent-text, #fff); transform: translateX(16px); }
 .grw-toggle input:focus-visible + .grw-pill { box-shadow: 0 0 0 3px var(--accent-glow); }
 .grw-label { color: var(--text-secondary); font-size: 10px; font-weight: 600; }
+/* ===== A/B/C 自定义测试要求输入 ===== */
+.grade-custom-label { display: block; margin: 12px 0 6px; color: var(--text-secondary); font-size: 10px; font-weight: 650; }
+.grade-custom-input { width: 100%; min-height: 60px; padding: 9px 11px; color: var(--text-primary); background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 9px; outline: none; font-size: 11px; line-height: 1.7; resize: vertical; }
+.grade-custom-input:focus { border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
+/* ===== 去重提示弹窗 ===== */
+.dedup-modal-box { width: min(100%, 480px); }
+.dedup-badge { display: inline-flex; align-items: center; margin-bottom: 10px; padding: 4px 11px; color: var(--tx-warn); background: var(--warning-soft); border: 1px solid var(--brd-5); border-radius: 999px; font-size: 10px; font-weight: 750; letter-spacing: .02em; }
+.dedup-info-card { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 4px 0 14px; padding: 12px 14px; background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 12px; }
+.dedup-info-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.dedup-k { color: var(--text-tertiary); font-size: 10px; font-weight: 650; }
+.dedup-v { color: var(--text-primary); font-size: 12px; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.dedup-v.mono { font-family: var(--font-mono); }
+.dedup-v.accent { color: var(--accent-text); background: var(--accent); padding: 2px 9px; border-radius: 7px; font-weight: 750; }
+.dedup-url { max-height: 60px; margin-bottom: 12px; padding: 8px 10px; overflow-y: auto; color: var(--text-secondary); background: rgba(248,243,235,0.85); border: 1px solid var(--border-color); border-radius: 9px; font-family: var(--font-mono); font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.dedup-reason-wrap { margin-bottom: 14px; }
+.dedup-actions { justify-content: flex-end; }
+.btn-dedup-freeze { color: var(--accent-text); background: var(--danger, #d55252); border-color: var(--brd-danger); }
+.btn-dedup-freeze:hover:not(:disabled) { filter: brightness(1.05); }
+.btn-dedup-freeze:disabled { opacity: .6; cursor: not-allowed; }
 .grade-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .btn-grade-save { color: var(--accent-text); background: var(--accent); border-color: var(--accent-strong); }
 .grade-detail-overlay {
@@ -1055,7 +1102,9 @@ import {
   fetchInventoryCount,
   fetchRealtimeStats,
   fetchCheckVersion,
-  fetchTestRequireOptions
+  fetchTestRequireOptions,
+  saveTestHistory,
+  testHistoryDuplicateCheck
 } from '../api/index.js'
 import { renderQRToCanvas } from '../utils/qrcode.js'
 import PasswordConfirmDialog from './PasswordConfirmDialog.vue'
@@ -1063,6 +1112,9 @@ import { useAppStatus } from '../utils/useAppStatus.js'
 import { useAutoFlow } from '../composables/useAutoFlow.js'
 import { useAutoPoll } from '../composables/useAutoPoll.js'
 import { useAutoRefresh } from '../composables/useAutoRefresh.js'
+import { useDedup } from '../composables/useDedup.js'
+import { useAutoStopDelivery } from '../composables/useAutoStopDelivery.js'
+import { useTestHistoryPref } from '../composables/useTestHistoryPref.js'
 import { hasRecentAttributionEvent } from '../utils/attribTimeRecheck.js'
 const emit = defineEmits(['error'])
 const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } = useAppStatus()
@@ -1074,6 +1126,14 @@ const { exceptionOptions, remarkTemplateOptions, frozenReasonOptions, frozenRema
 const { autoFlowEnabled } = useAutoFlow()
 const { autoPollEnabled, autoPollInterval, autoPollMaxCount } = useAutoPoll()
 const { pauseAutoRefresh, setPauseAutoRefresh } = useAutoRefresh()
+const { dedupEnabled } = useDedup()
+const { autoStopDelivery } = useAutoStopDelivery()
+const { testHistoryTtl } = useTestHistoryPref()
+// 去重弹窗状态
+const showDedupModal = ref(false)
+const dedupInfo = ref(null)          // { bundleId, count, lastApplyTime, intervalText }
+const dedupReasonText = ref('')       // 选择「冻结不入库」时填写的冻结理由
+const dedupFrozenLoading = ref(false)
 // 轮询运行时状态（与共享配置分开，避免污染跨页持久化）
 const pollActive = ref(false)
 const pollCount = ref(0)
@@ -1141,7 +1201,7 @@ const showGradeModal = ref(false)
 const gradeSaving = ref(false)
 const gradeMsg = ref('')
 const currentUserName = ref(localStorage.getItem('userName') || '')
-const gradeForm = reactive({ grade: '', remark: '' })
+const gradeForm = reactive({ grade: '', remark: '', customRemark: '' })
 // A/B/C 级「测试要求」数据源（来自 test_require 表），以及"将测试要求写入数据条备注"开关（默认关闭）
 const testRequireOptions = ref([])
 const testRequireLoaded = ref(false)
@@ -1206,6 +1266,7 @@ watch(showGradeModal, (val) => {
   if (val) {
     loadTemplateOptions('冻结理由')
     writeRequireToRemark.value = false
+    gradeForm.customRemark = ''
     loadTestRequireOptions()
     gradeRemarkSelect.value = frozenReasonOptions.value.includes(gradeForm.remark) ? gradeForm.remark : ''
   }
@@ -1214,12 +1275,14 @@ watch(showGradeModal, (val) => {
 watch(() => gradeForm.grade, (g) => {
   if (['A', 'B', 'C'].includes(g)) {
     loadTestRequireOptions()
-    // A/B/C 只允许选已录入的测试要求内容，非列表值清空避免误带自由文本
+    // A/B/C 的下拉仍只允许选已录入的测试要求内容，非列表值清空避免误带自由文本；
+    // 自定义内容走独立的 customRemark 文本框，不受此约束
     if (gradeForm.remark && !testRequireOptions.value.includes(gradeForm.remark)) {
       gradeForm.remark = ''
     }
   } else {
     writeRequireToRemark.value = false
+    gradeForm.customRemark = ''
   }
 })
 
@@ -1292,6 +1355,10 @@ async function fetchData() {
       setTaskStatus(json.data.status)
       isSubmit=false;
       loadGradeInfo(bundleId.value)
+      // 去重校验（开启时）：入库前比对测试历史，命中则弹窗让用户决定 重测/刷掉/冻结不入库
+      if (dedupEnabled.value && bundleId.value) {
+        await checkDuplicateBeforeProcess()
+      }
     } else {
       showRetestModal.value = true
     }
@@ -1577,9 +1644,14 @@ function resetState() {
   stopDeliveryMsg.value = ''
   resetTaskStatus()
   versionForm.appId = ''; versionForm.bundleId = ''; versionForm.checkVersion = ''
-  gradeForm.grade = ''; gradeForm.remark = ''
+  gradeForm.grade = ''; gradeForm.remark = ''; gradeForm.customRemark = ''
   gradeRemarkSelect.value = ''
   writeRequireToRemark.value = false
+  // 去重弹窗状态：切任务时一并收干净，避免上一条重复提示残留
+  showDedupModal.value = false
+  dedupInfo.value = null
+  dedupReasonText.value = ''
+  dedupFrozenLoading.value = false
   // 轮询自动入库：切任务/刷新时清干净，防止定时器与评级等待态残留
   if (pollTickTimer) { clearTimeout(pollTickTimer); pollTickTimer = null }
   pollActive.value = false
@@ -1775,6 +1847,139 @@ watch(isTaskFrozen, (frozen) => {
   runAutoFlow()
 })
 
+// ===== 测试历史：入库成功后写一条（每人 200 条 / 每条独立 TTL），字段与落库 MySQL 一致 =====
+async function recordToTestHistory(remark, recordData) {
+  try {
+    const payload = {
+      URL: downloadUrl.value,
+      bundleId: bundleId.value,
+      ascribe: (attributions.value || []).join(';'),
+      event_number: newCurrentTargetNum.value,
+      exception_type: form.exception_type.trim(),
+      record_data: recordData || form.record_data,
+      recorder: form.recorder || currentUserName.value,
+      remark: remark || '',
+      applyTime: applyTime.value || '',
+      ttlSeconds: testHistoryTtl.value
+    }
+    await saveTestHistory(payload)
+  } catch (e) {
+    // 测试历史写入失败绝不能阻断主流程，仅静默告警
+    console.warn('写入测试历史失败：', e.message)
+  }
+}
+
+// ===== 去重：入库前比对测试历史，命中则弹窗由用户决策（仅 AutoMode + 开启去重开关时生效） =====
+async function checkDuplicateBeforeProcess() {
+  if (!bundleId.value) return
+  try {
+    const json = await testHistoryDuplicateCheck(bundleId.value)
+    if (json && json.success && json.data && json.data.duplicate) {
+      const d = json.data
+      dedupInfo.value = {
+        bundleId: (d.entry && d.entry.bundleId) || bundleId.value,
+        count: d.count ?? 1,
+        lastApplyTime: d.lastApplyTime || (d.entry && d.entry.applyTime) || '',
+        lastCreateTime: d.lastCreateTime || '',
+        intervalText: d.intervalText || formatDedupInterval(d.lastCreateTime),
+        downloadUrl: downloadUrl.value
+      }
+      dedupReasonText.value = ''
+      showDedupModal.value = true
+    }
+  } catch (e) {
+    console.warn('去重校验失败：', e.message)
+  }
+}
+
+// 依据上次写入时间(createTime ms)计算"距今间隔"文案，兜底用（后端若返回 intervalText 则优先使用）
+function formatDedupInterval(createTimeMs) {
+  const ts = Number(createTimeMs)
+  if (!ts) return '-'
+  const diff = Date.now() - ts
+  if (diff < 0) return '刚刚'
+  const min = Math.floor(diff / 60000)
+  if (min < 1) return '1 分钟内'
+  if (min < 60) return min + ' 分钟前'
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return hr + ' 小时' + (min % 60 ? ' ' + (min % 60) + ' 分钟前' : '前')
+  const day = Math.floor(hr / 24)
+  return day + ' 天' + (hr % 24 ? ' ' + (hr % 24) + ' 小时前' : '前')
+}
+
+function onDedupRetest() {
+  // 重新测试：关闭弹窗，保留当前任务继续正常流程（不改变已加载的数据）
+  showDedupModal.value = false
+  dedupInfo.value = null
+  dedupReasonText.value = ''
+}
+
+function onDedupDiscard() {
+  // 刷掉：不入库、不需要密码，直接拉取下一条任务
+  showDedupModal.value = false
+  dedupInfo.value = null
+  dedupReasonText.value = ''
+  fetchData()
+}
+
+async function onDedupFreezeNoInsert() {
+  const reason = dedupReasonText.value.trim()
+  if (!reason) { emit('error', '「冻结不入库」需要先填写冻结理由'); return }
+  if (!taskId.value) { emit('error', '当前任务缺少 taskId，无法冻结'); return }
+  dedupFrozenLoading.value = true
+  // 提前阻断后续自动入库链：标记本次已"处理完成"，runAutoFlow / 手动入库都不会再 insert
+  recordSubmitted.value = true
+  autoFlowDone = true
+  try {
+    const frozenJson = await uploadFrozenV2({
+      bundleId: bundleId.value,
+      id: Number(taskId.value),
+      remark: reason
+    })
+    if (frozenJson && frozenJson.success) {
+      frozenDone.value = true
+      isFrozen.value = ',已冻结'
+      frozenMsg.value = '去重冻结成功（未入库）'
+      // 评级 D（与冻结理由一致），失败不阻断刷新
+      try {
+        await loadGradeInfo(bundleId.value)
+        const curGrade = gradeData.value && gradeData.value.grade
+        if (curGrade !== 'D') {
+          const gjson = await saveAppGrade(bundleId.value, 'D', currentUserName.value, reason)
+          if (gjson && gjson.success) {
+            gradeData.value = { grade: 'D', recorder: currentUserName.value, remark: reason }
+            bundleIdAlreadyGraded.value = true
+          }
+        } else {
+          bundleIdAlreadyGraded.value = true
+        }
+      } catch (e) {
+        console.warn('去重冻结后评级 D 失败：', e.message)
+      }
+      showDedupModal.value = false
+      dedupInfo.value = null
+      dedupReasonText.value = ''
+      // 直接刷新下一条（跳过入库，尊重"暂停自动刷新"门控）
+      scheduleNextFetch({
+        msgRef: frozenMsg,
+        okText: '已冻结并评级 D（去重·未入库），1 秒后自动刷新下一条…',
+        pausedText: '已冻结并评级 D（去重·未入库）。已暂停自动刷新，请手动点击"刷新数据"拉取下一条任务'
+      })
+    } else {
+      // 冻结失败：解除阻断，允许用户重试
+      recordSubmitted.value = false
+      autoFlowDone = false
+      emit('error', '冻结失败：' + ((frozenJson && (frozenJson.message || frozenJson.resultMsg)) || '未知错误'))
+    }
+  } catch (e) {
+    recordSubmitted.value = false
+    autoFlowDone = false
+    emit('error', '冻结请求失败：' + e.message)
+  } finally {
+    dedupFrozenLoading.value = false
+  }
+}
+
 async function saveToMySQL(opts) {
   // 自动化流程以 { silent: true } 调用时抑制阻塞式 alert；手动入库不受影响
   const silent = !!(opts && opts.silent === true)
@@ -1792,15 +1997,22 @@ async function saveToMySQL(opts) {
     if (eventResult.value === 'no_event') {
       const frozenVal = frozenReasonText.value.trim()
       const forbidden = frozenRemarkForbidden.value || []
-      if (!forbidden.includes(frozenVal)) {
+      // Bug 修复：只要冻结理由「包含」任一屏蔽词（子串匹配）就不写入备注，
+      // 旧逻辑 forbidden.includes(frozenVal) 只在整条完全等于某屏蔽词时才拦截，含屏蔽词的自定义理由会被漏写进备注。
+      const hitForbidden = forbidden.some(w => w && frozenVal.includes(w))
+      if (frozenVal && !hitForbidden) {
         finalRemark = frozenVal
       }
     } else {
       finalRemark = form.remark.trim()
     }
-    // 评级弹窗开启"将测试要求写入数据条备注"时（仅 A/B/C 生效）：用测试要求内容覆盖记录备注
-    if (writeRequireToRemark.value && ['A', 'B', 'C'].includes(gradeForm.grade) && gradeForm.remark.trim()) {
-      finalRemark = gradeForm.remark.trim()
+    // 评级弹窗开启"将测试要求写入数据条备注"时（仅 A/B/C 生效）：用生效测试要求覆盖记录备注
+    // 生效值：A/B/C 优先取自定义文本框 customRemark，其次取下拉 remark
+    const effGradeRemark = isABCGrade.value
+        ? (gradeForm.customRemark.trim() || gradeForm.remark.trim())
+        : gradeForm.remark.trim()
+    if (writeRequireToRemark.value && isABCGrade.value && effGradeRemark) {
+      finalRemark = effGradeRemark
     }
     if (isFrozen.value) {
       finalRemark += isFrozen.value
@@ -1817,6 +2029,29 @@ async function saveToMySQL(opts) {
         : form.record_data.includes('/')
             ? form.record_data
             : toStorageDate(form.record_data)
+
+    // ===== 自动停止二次下发（仅 AutoMode 自动化入库链 silent=true 生效）=====
+    // 开启该设置且检测到版本不一致时，先自动点掉「停止二次下发」，点成功才继续入库；失败则中止本次自动入库。
+    if (silent && autoStopDelivery.value && versionMismatch.value) {
+      const svAppId = versionForm.appId || appId.value
+      const svCheck = checkVerion.value || versionForm.checkVersion
+      if (!svAppId || !svCheck) {
+        emit('error', '版本不一致需先停止二次下发，但缺少 appId/待校验版本，已中止自动入库')
+        return
+      }
+      try {
+        const sjson = await stopSecondDelivery(svAppId, svCheck)
+        if (!sjson || !sjson.success) {
+          emit('error', '自动停止二次下发失败，已中止入库：' + ((sjson && sjson.message) || '未知错误'))
+          return
+        }
+        versionMismatch.value = false
+        stopDeliveryMsg.value = '已自动停止二次下发，继续入库'
+      } catch (e) {
+        emit('error', '自动停止二次下发异常，已中止入库：' + e.message)
+        return
+      }
+    }
 
     const json = await insertRecord({
       URL: downloadUrl.value,
@@ -1836,6 +2071,8 @@ async function saveToMySQL(opts) {
       recordSubmitted.value = true
       isSubmit = true
       emit('record-saved')
+      // 入库成功 → 写一条测试历史（每人 200 条 / 每条独立 TTL），字段与落库 MySQL 数据条目一致
+      recordToTestHistory(finalRemark, finalRecordData)
     } else {
       emit('error', json.message || '入库失败')
     }
@@ -2014,16 +2251,19 @@ async function submitGrade() {
   }
   gradeSaving.value = true
   gradeMsg.value = ''
+  const effectiveRemark = isABCGrade.value
+      ? (gradeForm.customRemark.trim() || gradeForm.remark.trim())
+      : gradeForm.remark.trim()
   try {
     const json = await saveAppGrade(
         bundleId.value,
         gradeForm.grade,
         currentUserName.value,
-        gradeForm.remark.trim()
+        effectiveRemark
     )
     if (json.success) {
       gradeMsg.value = '✅ ' + (json.message || '评级保存成功')
-      gradeData.value = { grade: gradeForm.grade, recorder: currentUserName.value, remark: gradeForm.remark.trim() }
+      gradeData.value = { grade: gradeForm.grade, recorder: currentUserName.value, remark: effectiveRemark }
       bundleIdAlreadyGraded.value = true
       // 若本次评级来自"轮询命中事件"链路，弹窗关闭后立即自动入库并 1s 后拉下一条
       const fromPolling = pollAwaitGrade

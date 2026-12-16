@@ -881,4 +881,43 @@ export function deepSeekSetMessageTtl(sessionId, messageIndex, ttlSeconds) {
     }, 15000).then(safeJson)
 }
 
+// ============================ 测试历史（Redis 0 号库） ============================
+
+export function saveTestHistory(record) {
+    return fetchWithTimeout('/api/test-history/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(record)
+    }, 15000).then(safeJson)
+}
+
+export function fetchTestHistory({ bundleId = '', keyword = '', dateFrom = '', dateTo = '', page = 1, size = 20 } = {}) {
+    const params = new URLSearchParams({ page, size })
+    if (bundleId) params.append('bundleId', bundleId)
+    if (keyword) params.append('keyword', keyword)
+    if (dateFrom) params.append('dateFrom', dateFrom)
+    if (dateTo) params.append('dateTo', dateTo)
+    return fetchWithTimeout('/api/test-history/list?' + params.toString(), {}, 15000).then(safeJson)
+}
+
+export function testHistoryDuplicateCheck(bundleId) {
+    return fetchWithTimeout('/api/test-history/duplicate-check?bundleId=' + encodeURIComponent(bundleId), {}, 12000).then(safeJson)
+}
+
+export function fetchTestHistoryReport(dateFrom = '', dateTo = '') {
+    const params = new URLSearchParams()
+    if (dateFrom) params.append('dateFrom', dateFrom)
+    if (dateTo) params.append('dateTo', dateTo)
+    const qs = params.toString()
+    return fetchWithTimeout('/api/test-history/report' + (qs ? '?' + qs : ''), {}, 15000).then(safeJson)
+}
+
+export function clearTestHistory() {
+    return fetchWithTimeout('/api/test-history/clear', { method: 'DELETE' }, 15000).then(safeJson)
+}
+
+export function deleteTestHistoryRecord(id) {
+    return fetchWithTimeout('/api/test-history/delete?id=' + encodeURIComponent(id), { method: 'DELETE' }, 15000).then(safeJson)
+}
+
 

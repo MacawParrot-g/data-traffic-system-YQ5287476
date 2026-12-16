@@ -153,7 +153,12 @@
 
       <!-- 四路归因查询 -->
       <div class="attr-section">
-        <h3 class="section-title">归因查询</h3>
+        <div class="attr-section-head">
+          <h3 class="section-title">归因查询</h3>
+          <button class="btn-attr-summary" @click="buildAttrSummary" :disabled="attrSummaryLoading || !bundleId">
+            {{ attrSummaryLoading ? '生成中...' : '生成事件归因总结' }}
+          </button>
+        </div>
         <div class="attr-grid">
           <div v-for="type in ATTR_TYPES" :key="type" class="attr-panel" :class="type">
             <div class="attr-panel-header">
@@ -176,6 +181,54 @@
             </div>
             <div v-if="attrStates[type].queried && attrStates[type].data.length === 0 && !attrStates[type].loading" class="attr-empty">
               无数据
+            </div>
+          </div>
+        </div>
+
+        <!-- 归因总结面板 -->
+        <div class="attr-summary" v-if="showAttrSummary">
+          <div class="attr-summary-head">
+            <span class="attr-summary-title">当前应用事件归因总结</span>
+            <span class="attr-summary-meta" v-if="attrSummary">{{ attrSummary.bundleId }} · 生成于 {{ attrSummary.generatedAt }}</span>
+            <button class="attr-summary-close" @click="showAttrSummary = false; attrSummary = null">关闭</button>
+          </div>
+          <div v-if="attrSummaryLoading" class="attr-summary-loading">正在拉取四路归因并归一化字段…</div>
+          <div v-else-if="attrSummary" class="attr-summary-body">
+            <div class="summary-ops">
+              <span class="op-chip" :class="{ on: p.count > 0 }" v-for="p in attrSummary.platforms" :key="'op-' + p.type">{{ p.type }} · {{ p.count }}</span>
+              <span class="op-chip" :class="{ on: isTaskFrozen || frozenDone }">{{ (isTaskFrozen || frozenDone) ? '已冻结' : '未冻结' }}</span>
+              <span class="op-chip" :class="{ on: recordSubmitted }">{{ recordSubmitted ? '已入库' : '未入库' }}</span>
+              <span class="op-chip" :class="{ on: eventResult === 'has_event' }">{{ eventResult === 'has_event' ? '有事件' : eventResult === 'no_event' ? '无事件' : '未查询事件' }}</span>
+            </div>
+            <div v-for="p in attrSummary.platforms" :key="p.type" class="summary-platform" :class="p.type">
+              <div class="summary-platform-head">
+                <span class="summary-platform-name">{{ p.type.toUpperCase() }}</span>
+                <span class="summary-platform-count" :class="{ zero: p.count === 0 }">{{ p.count }} 条</span>
+                <button class="summary-toggle-btn" v-if="p.count > 0" @click="p._rawOpen = !p._rawOpen">
+                  {{ p._rawOpen ? '收起原始 JSON' : '查看原始 JSON' }}
+                </button>
+              </div>
+              <div v-if="p.count === 0" class="summary-empty">该平台无归因记录</div>
+              <template v-else>
+                <div class="summary-table-wrap">
+                  <table class="summary-table">
+                    <thead>
+                      <tr><th>事件</th><th>时间</th><th>渠道/来源</th><th>活动</th><th>归因类型</th><th>设备</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, i) in p.rows" :key="i">
+                        <td>{{ row.event || '-' }}</td>
+                        <td>{{ row.time || '-' }}</td>
+                        <td>{{ row.source || '-' }}</td>
+                        <td>{{ row.campaign || '-' }}</td>
+                        <td>{{ row.attrType || '-' }}</td>
+                        <td>{{ row.device || '-' }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <pre v-if="p._rawOpen" class="summary-raw">{{ JSON.stringify(p.records, null, 2) }}</pre>
+              </template>
             </div>
           </div>
         </div>
@@ -525,14 +578,17 @@ import {
   fetchDevHistory, saveDevHistory, clearDevHistory, deleteDevHistoryRecord,
   fetchTableList, fetchTableDescribe, createTable, dropTable,
   addColumn, modifyColumn, dropColumn, executeSQL, batchImport,
-  stopSecondDelivery
+  stopSecondDelivery,
+  saveTestHistory
 } from '../api/index.js'
 import { useAppStatus } from '../utils/useAppStatus.js'
+import { useTestHistoryPref } from '../composables/useTestHistoryPref.js'
 import { generateCurrentTimestamp, trimApplyTime, toStorageDate } from '../utils/date.js'
 import { hasRecentAttributionEvent } from '../utils/attribTimeRecheck.js'
 import DevGuide from './DevGuide.vue'
 import PasswordConfirmDialog from './PasswordConfirmDialog.vue'
 const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } = useAppStatus()
+const { testHistoryTtl } = useTestHistoryPref()
 const emit = defineEmits(['error', 'record-saved'])
 const currentVersion = ref('')
 const checkVerion = ref('')
@@ -592,6 +648,11 @@ const attrStates = reactive({
   singular: { bundleId: '', data: [], loading: false, count: null, queried: false },
   tenjin: { bundleId: '', data: [], loading: false, count: null, queried: false }
 })
+
+// 归因总结面板状态
+const showAttrSummary = ref(false)
+const attrSummaryLoading = ref(false)
+const attrSummary = ref(null)
 
 const form = reactive({
   exception_type: '',
@@ -842,6 +903,9 @@ function resetTaskState() {
     attrStates[type].count = null
     attrStates[type].queried = false
   }
+  showAttrSummary.value = false
+  attrSummary.value = null
+  attrSummaryLoading.value = false
 }
 
 async function retestFlow() {
@@ -1006,6 +1070,103 @@ async function querySingleAttr(type) {
   }
 }
 
+// ===== 当前应用事件归因总结（一键生成，适配 4 平台不同字段形态）=====
+// 每个平台字段名不同，这里用「候选键优先级」把异构记录归一化成统一展示列。
+const ATTR_FIELD_PRIORITY = {
+  appflyer: {
+    event: ['event_name', 'eventName', 'event'],
+    time: ['event_time', 'eventTime', 'timestamp', 'createdAt', 'createTime', 'lastReportTime'],
+    source: ['media_source', 'mediaSource', 'channel', 'source', 'network'],
+    campaign: ['campaign', 'campaign_name', 'campaignName'],
+    attrType: ['af_attribution_type', 'attributionType', 'matchedBy', 'status', 'redownload'],
+    device: ['device_model', 'deviceModel', 'model', 'os', 'platform']
+  },
+  adjust: {
+    event: ['event_name', 'event', 'action', 'name'],
+    time: ['created_at', 'createdAt', 'event_time', 'timestamp', 'date', 'lastReportTime'],
+    source: ['network_name', 'tracker_name', 'tracker', 'source', 'network'],
+    campaign: ['campaign', 'campaign_name'],
+    attrType: ['attribution_type', 'event_response', 'response', 'status'],
+    device: ['device_type', 'os_name', 'os', 'platform']
+  },
+  singular: {
+    event: ['event', 'event_name', 'name'],
+    time: ['time', 'timestamp', 'event_time', 'created_at', 'createdAt', 'date', 'lastReportTime'],
+    source: ['source', 'channel', 'network', 'medium'],
+    campaign: ['campaign'],
+    attrType: ['status', 'type', 'attribution', 'attribution_type'],
+    device: ['device', 'os', 'platform', 'model']
+  },
+  tenjin: {
+    event: ['event', 'event_name', 'name'],
+    time: ['time', 'date', 'event_time', 'created_at', 'createdAt', 'timestamp', 'lastReportTime'],
+    source: ['source', 'network', 'ad_network', 'channel'],
+    campaign: ['campaign'],
+    attrType: ['status', 'attribution_type', 'type'],
+    device: ['os', 'device', 'platform', 'model']
+  }
+}
+
+function pickAttrField(record, keys) {
+  if (!record || typeof record !== 'object') return ''
+  for (const k of keys) {
+    const v = record[k]
+    if (v !== null && v !== undefined && String(v).trim() !== '') {
+      return typeof v === 'object' ? JSON.stringify(v) : String(v)
+    }
+  }
+  return ''
+}
+
+function normalizeAttrRow(type, record) {
+  const map = ATTR_FIELD_PRIORITY[type] || ATTR_FIELD_PRIORITY.appflyer
+  return {
+    event: pickAttrField(record, map.event),
+    time: pickAttrField(record, map.time),
+    source: pickAttrField(record, map.source),
+    campaign: pickAttrField(record, map.campaign),
+    attrType: pickAttrField(record, map.attrType),
+    device: pickAttrField(record, map.device)
+  }
+}
+
+async function buildAttrSummary() {
+  if (!bundleId.value) { emit('error', '请先刷新数据 / 用有效 App ID 生成任务，获取 bundleId 后再生成归因总结'); return }
+  attrSummaryLoading.value = true
+  showAttrSummary.value = true
+  emit('error', '')
+  try {
+    const attrResults = await fetchAllAttributions(bundleId.value)
+    const platforms = []
+    for (const item of (attrResults || [])) {
+      const type = item.type
+      const json = item.json
+      let records = []
+      if (json && json.success && json.data) {
+        if (Array.isArray(json.data)) records = json.data
+        else if (typeof json.data === 'object') records = [json.data]
+      }
+      platforms.push({
+        type,
+        count: records.length,
+        records,
+        rows: records.map(r => normalizeAttrRow(type, r)),
+        _rawOpen: false
+      })
+    }
+    attrSummary.value = {
+      bundleId: bundleId.value,
+      generatedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+      platforms
+    }
+  } catch (e) {
+    emit('error', '归因总结生成失败：' + e.message)
+    showAttrSummary.value = false
+  } finally {
+    attrSummaryLoading.value = false
+  }
+}
+
 async function doFrozen() {
   if (isTaskFrozen.value) { frozenMsg.value = '该应用已被冻结，无法二次冻结'; return }
   if (frozenDone.value) return
@@ -1086,7 +1247,9 @@ async function saveToMySQL(opts) {
   if (eventResult.value === 'no_event') {
     const frozenVal = frozenReasonText.value.trim()
     const forbidden = frozenRemarkForbidden.value || []
-    if (!forbidden.includes(frozenVal)) { finalRemark = frozenVal }
+    // Bug 修复：只要冻结理由「包含」任一屏蔽词（子串匹配）就不写入备注
+    const hitForbidden = forbidden.some(w => w && frozenVal.includes(w))
+    if (frozenVal && !hitForbidden) { finalRemark = frozenVal }
   } else {
     finalRemark = form.remark.trim()
   }
@@ -1129,6 +1292,8 @@ async function saveToMySQL(opts) {
       emit('record-saved')
       await saveToHistory(finalRemark, finalRecordData)
       await loadHistory()
+      // 同步写一条测试历史（与 AutoMode 共用 Redis 0 号库，字段与 MySQL 条目一致）
+      recordToTestHistory(finalRemark, finalRecordData)
     } else {
       emit('error', json.resultMsg || '入库失败')
     }
@@ -1152,6 +1317,25 @@ async function saveToHistory(remark, recordData) {
     })
   } catch (e) {
     console.warn('保存历史失败:', e)
+  }
+}
+
+async function recordToTestHistory(remark, recordData) {
+  try {
+    await saveTestHistory({
+      URL: downloadUrl.value,
+      bundleId: bundleId.value,
+      ascribe: (attributions.value || []).join(';'),
+      event_number: newCurrentTargetNum.value,
+      exception_type: form.exception_type.trim(),
+      record_data: recordData || form.record_data,
+      recorder: form.recorder || localStorage.getItem('userName') || '',
+      remark: remark || '',
+      applyTime: applyTime.value || '',
+      ttlSeconds: testHistoryTtl.value
+    })
+  } catch (e) {
+    console.warn('写入测试历史失败:', e)
   }
 }
 
@@ -2020,6 +2204,38 @@ async function handleBatchImport() {
 .attr-field-key { color: var(--text-tertiary); font-family: var(--font-mono); font-weight: 650; overflow-wrap: anywhere; }
 .attr-field-val { color: var(--text-primary); font-family: var(--font-mono); overflow-wrap: anywhere; }
 .attr-empty { padding: 18px; color: var(--text-tertiary); text-align: center; background: var(--panel-muted); border: 1px dashed var(--brd-2); border-radius: 9px; font-size: 10px; }
+.attr-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.attr-section-head .section-title { margin: 0; }
+.btn-attr-summary { display: inline-flex; align-items: center; min-height: 32px; padding: 6px 14px; color: var(--accent-text); background: var(--accent); border: 1px solid var(--accent-strong); border-radius: 9px; font-size: 11px; font-weight: 700; cursor: pointer; transition: filter 160ms ease, opacity 160ms ease; }
+.btn-attr-summary:hover:not(:disabled) { filter: brightness(1.06); }
+.btn-attr-summary:disabled { opacity: .5; cursor: not-allowed; }
+.attr-summary { margin-top: 16px; padding: 15px 16px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.attr-summary-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.attr-summary-title { color: var(--text-primary); font-size: 13px; font-weight: 750; }
+.attr-summary-meta { flex: 1; color: var(--text-tertiary); font-family: var(--font-mono); font-size: 10px; overflow-wrap: anywhere; }
+.attr-summary-close { padding: 5px 12px; color: var(--text-secondary); background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 8px; font-size: 10px; font-weight: 650; cursor: pointer; }
+.attr-summary-loading { padding: 20px; color: var(--text-tertiary); text-align: center; font-size: 11px; }
+.attr-summary-body { display: grid; gap: 12px; }
+.summary-ops { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 12px; border-bottom: 1px dashed var(--border-color); }
+.op-chip { display: inline-flex; align-items: center; min-height: 26px; padding: 4px 10px; color: var(--text-tertiary); background: var(--panel-muted); border: 1px solid var(--border-color); border-radius: 999px; font-size: 10px; font-weight: 650; }
+.op-chip.on { color: var(--tx-ok); background: var(--success-soft); border-color: var(--brd-7); }
+.summary-platform { padding: 12px 13px; background: var(--panel-muted); border: 1px solid var(--border-color); border-left: 3px solid var(--border-color); border-radius: 11px; }
+.summary-platform.appflyer { border-left-color: #2e9e5b; }
+.summary-platform.adjust { border-left-color: #e07a2f; }
+.summary-platform.singular { border-left-color: #6aa9d8; }
+.summary-platform.tenjin { border-left-color: #8b5cf6; }
+.summary-platform-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.summary-platform-name { color: var(--text-primary); font-family: var(--font-mono); font-size: 12px; font-weight: 800; }
+.summary-platform-count { padding: 2px 9px; color: var(--text-secondary); background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 7px; font-size: 10px; font-weight: 700; }
+.summary-platform-count.zero { color: var(--text-tertiary); }
+.summary-toggle-btn { margin-left: auto; padding: 4px 11px; color: var(--accent-text); background: var(--accent-soft, var(--surf-trans-m)); border: 1px solid var(--border-color); border-radius: 7px; font-size: 10px; font-weight: 650; cursor: pointer; }
+.summary-empty { padding: 14px; color: var(--text-tertiary); text-align: center; font-size: 10px; }
+.summary-table-wrap { overflow-x: auto; }
+.summary-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+.summary-table th { padding: 7px 9px; text-align: left; color: var(--text-secondary); background: var(--surf-trans-m); border: 1px solid var(--border-color); font-weight: 700; white-space: nowrap; }
+.summary-table td { padding: 7px 9px; color: var(--text-primary); border: 1px solid var(--border-color); overflow-wrap: anywhere; max-width: 220px; }
+.summary-table tbody tr:nth-child(even) { background: rgba(128,128,128,0.04); }
+.summary-raw { max-height: 280px; margin: 10px 0 0; padding: 11px 12px; overflow: auto; color: #ddd0bb; background: #1e1b16; border: 1px solid var(--border-color); border-radius: 9px; font-family: var(--font-mono); font-size: 10px; line-height: 1.6; white-space: pre; }
 .history-section { margin-top: 22px; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
 .history-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 15px 17px; }
 .history-header .section-title { margin: 0; }

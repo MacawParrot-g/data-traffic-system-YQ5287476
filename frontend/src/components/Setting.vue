@@ -100,6 +100,65 @@
       </label>
     </section>
 
+    <section class="auto-flow-card">
+      <div class="auto-flow-head">
+        <span class="setting-eyebrow">DEDUPE</span>
+        <h3 class="auto-flow-title">入库前重复应用检测</h3>
+        <p class="auto-flow-desc">
+          开启后，在<strong>自动模式</strong>处理刚拉取到的任务前，系统会先比对「测试历史」，若该应用（Bundle ID）此前已被你测过，将弹出提示窗并给出三个选项，避免重复劳动：
+        </p>
+        <ol class="auto-flow-steps">
+          <li><strong>重新测试</strong>：忽略重复提示，保留当前任务按正常流程继续测试、入库。</li>
+          <li><strong>刷掉</strong>：不入库（无需密码），直接拉取下一条任务。</li>
+          <li><strong>冻结不入库</strong>：需填写冻结理由，系统冻结该应用并评级 D，随后刷新下一条，但<strong>跳过数据入库</strong>。</li>
+        </ol>
+        <p class="auto-flow-hint">提示窗会显示距上次测试的时间间隔（依据 applyTime / 写入时间）。仅影响自动模式；关闭时保持原有流程。</p>
+      </div>
+      <label class="auto-flow-toggle">
+        <input type="checkbox" :checked="dedupEnabled" @change="setDedupEnabled($event.target.checked)" />
+        <span class="toggle-track"><i></i></span>
+        <span class="toggle-label">{{ dedupEnabled ? '已开启' : '已关闭' }}</span>
+      </label>
+    </section>
+
+    <section class="auto-flow-card">
+      <div class="auto-flow-head">
+        <span class="setting-eyebrow">AUTO-SUPPLY</span>
+        <h3 class="auto-flow-title">自动停止二次下发</h3>
+        <p class="auto-flow-desc">
+          开启后，在<strong>自动模式</strong>的自动化入库链中，若检测到应用<strong>版本不一致</strong>（current 与 check 版本不同），系统会先自动执行一次「停止二次下发」：
+        </p>
+        <ol class="auto-flow-steps">
+          <li>停止成功 → 继续正常入库流程。</li>
+          <li>停止失败或数据缺失 → <strong>中止本次自动入库</strong>并给出错误提示，避免把有问题的数据写进去。</li>
+        </ol>
+        <p class="auto-flow-hint">默认开启，仅作用于自动化链路（silent 入库），手动入库仍需你自行点击「停止二次下发」按钮。</p>
+      </div>
+      <label class="auto-flow-toggle">
+        <input type="checkbox" :checked="autoStopDelivery" @change="setAutoStopDelivery($event.target.checked)" />
+        <span class="toggle-track"><i></i></span>
+        <span class="toggle-label">{{ autoStopDelivery ? '已开启' : '已关闭' }}</span>
+      </label>
+    </section>
+
+    <section class="auto-flow-card">
+      <div class="auto-flow-head">
+        <span class="setting-eyebrow">HISTORY-TTL</span>
+        <h3 class="auto-flow-title">测试历史有效期</h3>
+        <p class="auto-flow-desc">
+          每条测试历史记录都会带上一个独立的存活时间（TTL），到期自动焚毁。这里设置的是<strong>新写入记录</strong>的默认有效期，允许 <strong>10 分钟 ~ 30 天</strong>。
+        </p>
+        <div class="poll-config">
+          <label class="poll-field">
+            <span class="poll-field-label">有效期（分钟）</span>
+            <input class="poll-field-input" type="number" :min="minMinutes" :max="maxMinutes" v-model.number="ttlInputMinutes" />
+          </label>
+          <button class="poll-apply-btn" @click="applyTtl">应用</button>
+        </div>
+        <p class="auto-flow-hint">当前默认 <strong>{{ ttlHint }}</strong>。每人最多保留 200 条，超出时自动焚毁最早的（FIFO）。</p>
+      </div>
+    </section>
+
     <section class="setting-note">
       <div class="note-icon">i</div>
       <div>
@@ -111,15 +170,47 @@
 </template>
 
 <script setup>
+import { ref, computed } from 'vue'
 import { useTheme } from '../composables/useTheme.js'
 import { useAutoFlow } from '../composables/useAutoFlow.js'
 import { useAutoPoll } from '../composables/useAutoPoll.js'
+import { useDedup } from '../composables/useDedup.js'
+import { useAutoStopDelivery } from '../composables/useAutoStopDelivery.js'
+import { useTestHistoryPref, MIN_TTL, MAX_TTL } from '../composables/useTestHistoryPref.js'
 const { currentTheme, themes, meta, setTheme } = useTheme()
 const { autoFlowEnabled, setAutoFlow } = useAutoFlow()
 const {
   autoPollEnabled, autoPollInterval, autoPollMaxCount,
   setAutoPollEnabled, setAutoPollInterval, setAutoPollMaxCount
 } = useAutoPoll()
+const { dedupEnabled, setDedupEnabled } = useDedup()
+const { autoStopDelivery, setAutoStopDelivery } = useAutoStopDelivery()
+const { testHistoryTtl, setTestHistoryTtl } = useTestHistoryPref()
+
+const minMinutes = Math.round(MIN_TTL / 60)
+const maxMinutes = Math.round(MAX_TTL / 60)
+const ttlInputMinutes = ref(Math.round(testHistoryTtl.value / 60))
+function applyTtl() {
+  let m = Number(ttlInputMinutes.value)
+  if (isNaN(m) || m < minMinutes) m = minMinutes
+  if (m > maxMinutes) m = maxMinutes
+  ttlInputMinutes.value = m
+  setTestHistoryTtl(m * 60)
+}
+const ttlHint = computed(() => {
+  const s = Number(testHistoryTtl.value) || 0
+  if (s < 60) return s + ' 秒'
+  const min = Math.floor(s / 60)
+  if (min < 60) return min + ' 分钟'
+  const h = Math.floor(min / 60)
+  if (h < 24) {
+    const mm = min % 60
+    return h + ' 小时' + (mm ? ' ' + mm + ' 分' : '')
+  }
+  const d = Math.floor(h / 24)
+  const hh = h % 24
+  return d + ' 天' + (hh ? ' ' + hh + ' 小时' : '')
+})
 </script>
 
 <style scoped>
@@ -401,4 +492,17 @@ const {
   box-shadow: 0 0 0 3px var(--accent-glow);
 }
 .poll-field-input:disabled { opacity: 0.45; cursor: not-allowed; }
+.poll-apply-btn {
+  align-self: flex-end;
+  padding: 6px 16px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-text);
+  background: var(--accent);
+  border: 1px solid var(--accent-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: filter 160ms ease;
+}
+.poll-apply-btn:hover { filter: brightness(1.06); }
 </style>

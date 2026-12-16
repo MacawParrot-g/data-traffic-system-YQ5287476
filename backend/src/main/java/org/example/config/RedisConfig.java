@@ -90,6 +90,18 @@ public class RedisConfig implements DisposableBean {
         return template;
     }
 
+    // 测试历史（TestHistory）：Redis 0 号库，每人有序集合按时间存最多 200 条，值存 JSON 字符串
+    @Bean
+    public RedisTemplate<String, Object> testHistoryRedisTemplate() {
+        LettuceConnectionFactory factory = createManagedFactory(0);
+        RedisTemplate<String, Object> template = new RedisTemplate<>();
+        template.setConnectionFactory(factory);
+        template.setKeySerializer(new StringRedisSerializer());
+        template.setValueSerializer(new StringRedisSerializer());
+        template.afterPropertiesSet();
+        return template;
+    }
+
     @Bean
     public RedisTemplate<String, Object> hashRedisTemplate() {
         LettuceConnectionFactory factory = createManagedFactory(10);
