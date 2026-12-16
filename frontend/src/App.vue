@@ -961,6 +961,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .nav-icon-audit::before { content: 'AD'; }
 .nav-icon-task::before { content: 'TM'; }
 .nav-icon-ncenter::before { content: 'NT'; }
+.nav-icon-thist::before { content: 'TS'; }
+.nav-icon-treq::before { content: 'TQ'; }
 .nav-icon-notify::before { content: 'NS'; }
 .nav-icon-mq::before { content: 'MQ'; }
 .nav-icon-source::before { content: 'DS'; }
