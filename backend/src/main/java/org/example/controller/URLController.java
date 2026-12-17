@@ -56,6 +56,7 @@ public class URLController {
 
     @GetMapping("/api/proxy/event")
     @LogExecutionTime("获取事件")
+    @SkipRateLimit
     @Retryable(maxAttempts=5, delay=300)
     @Timeout(value = 8,unit=SECONDS)
     public Result proxyEvent(@RequestParam String bundleId) {
@@ -65,6 +66,7 @@ public class URLController {
 
     @GetMapping("/api/proxy/attribution")
     @LogExecutionTime("获取事件归因")
+    @SkipRateLimit
     @Retryable(maxAttempts=2, delay=300)
     @Timeout(value = 40,unit=SECONDS)
     public Result proxyAttribution(@RequestParam String bundleId, @RequestParam String type) {
