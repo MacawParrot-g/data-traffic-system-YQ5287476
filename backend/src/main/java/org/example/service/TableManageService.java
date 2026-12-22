@@ -22,5 +22,7 @@ public interface TableManageService {
 
     Result executeSQL(String sql, String tableName);
 
+    Result executeSQL(String sql, String tableName, String sourceUrl, String sourceUsername, String sourcePassword);
+
     Result batchImport(Map<String, Object> params);
 }

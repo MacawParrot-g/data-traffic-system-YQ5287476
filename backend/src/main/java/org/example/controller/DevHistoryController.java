@@ -1,6 +1,6 @@
 package org.example.controller;
 
-import org.example.annotation.LogExecutionTime;
+import org.example.annotation.*;
 import org.example.common.Result;
 import org.example.service.DevHistoryService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +18,8 @@ public class DevHistoryController {
 
     @PostMapping("/history/save")
     @LogExecutionTime("保存开发历史记录")
+    @Idempotent(ttl = 5)
+    @Timeout(8)
     public Result saveHistory(@RequestBody Map<String, Object> record,
                               @RequestHeader(value = "X-User-Name", required = false) String recorder) {
         try {
@@ -30,6 +32,7 @@ public class DevHistoryController {
 
     @GetMapping("/history")
     @LogExecutionTime("查询开发历史记录")
+    @Timeout(8)
     public Result getHistory(@RequestHeader(value = "X-User-Name", required = false) String recorder) {
         try {
             List<Map<String, Object>> list = devHistoryService.getHistory(recorder);
@@ -42,6 +45,8 @@ public class DevHistoryController {
 
     @DeleteMapping("/history/clear")
     @LogExecutionTime("清空开发历史记录")
+    @Idempotent(ttl = 5)
+    @Timeout(8)
     public Result clearHistory(@RequestHeader(value = "X-User-Name", required = false) String recorder) {
         try {
             devHistoryService.clearHistory(recorder);
@@ -52,6 +57,7 @@ public class DevHistoryController {
     }
 
     @GetMapping("/history/redis-status")
+    @Timeout(5)
     public Result redisStatus() {
         boolean available = devHistoryService.isRedisAvailable();
         return Result.success(available ? "Redis可用" : "Redis不可用", Map.of("available", available));
@@ -59,6 +65,8 @@ public class DevHistoryController {
 
     @DeleteMapping("/history/delete")
     @LogExecutionTime("删除单条开发历史记录")
+    @Idempotent(key = "#timestamp", ttl = 5)
+    @Timeout(8)
     public Result deleteRecord(@RequestHeader(value = "X-User-Name", required = false) String recorder,
                                @RequestParam String timestamp) {
         try {

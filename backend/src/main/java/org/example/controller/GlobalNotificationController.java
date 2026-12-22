@@ -2,8 +2,7 @@
 package org.example.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.example.annotation.LogExecutionTime;
-import org.example.annotation.SkipRateLimit;
+import org.example.annotation.*;
 import org.example.common.Result;
 import org.example.service.GlobalNotificationService;
 import org.example.util.SysUserService;
@@ -29,6 +28,8 @@ public class GlobalNotificationController {
 
     @PostMapping("/send")
     @LogExecutionTime("发送全域通知")
+    @Idempotent(ttl = 5)
+    @Timeout(8)
     public Result send(@RequestBody Map<String, Object> body, HttpServletRequest request) {
         String sender = getUserName(request);
         if (sender == null) return Result.fail("未登录");
@@ -43,6 +44,7 @@ public class GlobalNotificationController {
 
     @GetMapping("/history")
     @LogExecutionTime("查询全域通知历史")
+    @Timeout(10)
     public Result history(@RequestParam(defaultValue = "1") int page,
                           @RequestParam(defaultValue = "20") int size) {
         return globalNotificationService.getGlobalHistory(page, size);
@@ -50,6 +52,7 @@ public class GlobalNotificationController {
 
     @GetMapping("/my")
     @SkipRateLimit
+    @Timeout(8)
     public Result myNotifications(HttpServletRequest request,
                                   @RequestParam(defaultValue = "1") int page,
                                   @RequestParam(defaultValue = "20") int size) {
@@ -60,12 +63,15 @@ public class GlobalNotificationController {
 
     @DeleteMapping("/delete")
     @LogExecutionTime("删除全域通知")
+    @Idempotent(key = "#id", ttl = 5)
+    @Timeout(8)
     public Result delete(@RequestParam String id) {
         return globalNotificationService.deleteNotification(id);
     }
 
     @GetMapping("/poll")
     @SkipRateLimit
+    @Timeout(5)
     public Result poll(HttpServletRequest request, @RequestParam(defaultValue = "0") long since) {
         String userName = getUserName(request);
         if (userName == null) return Result.fail("未登录");

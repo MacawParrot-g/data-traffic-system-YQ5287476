@@ -1,0 +1,29 @@
+# ============================================================================
+# 可选：把 minikube NodePort 19382 暴露到宿主机 / 局域网
+#
+# 背景：docker driver 默认不会把 NodePort 自动发布到宿主机。
+#   - 若你的 minikube >= 1.32：优先用 k8s/minikube-start.sh 里的
+#     `--ports=19382:19382` 直接发布，无需本单元（需 delete 后重建集群生效）。
+#   - 若 minikube 版本较旧不支持 --ports：用下面这个 systemd 单元常驻一条
+#     port-forward，把宿主机 0.0.0.0:19382 转发到集群内 svc/nginx:19203。
+#
+# 安装：
+#   sudo cp k8s/tds-nodeport-forward.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now tds-nodeport-forward
+# 说明：ExecStart 里的 minikube / kubectl 路径请按 `which minikube` 校正。
+# ============================================================================
+[Unit]
+Description=TDM minikube NodePort 19382 forward to svc/nginx
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+# 用绝对路径更稳妥；minikube kubectl -- 会带上正确的 context
+ExecStart=/usr/local/bin/minikube kubectl -- -n traffic-data-system port-forward --address 0.0.0.0 svc/nginx 19382:19203
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

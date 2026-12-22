@@ -26,7 +26,7 @@ public interface DatabaseService {
 
     // ... existing code ...
 
-    Result queryByPage(String ascribe, boolean frozenOnly, String recorder, String dateFrom, String dateTo, int page, int size);
+    Result queryByPage(String ascribe, boolean frozenOnly, String recorder, String bundleId, String remark, String dateFrom, String dateTo, int page, int size);
 
     // ... existing code ...
 

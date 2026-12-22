@@ -35,9 +35,6 @@
       <div class="empty-text">当前没有任何测试条目，请输入 App ID 并点击生成按钮</div>
     </div>
 
-    <div v-if="duplicateTip" class="duplicate-tip"><span class="notice-mark" aria-hidden="true">!</span><span>{{ duplicateTip }}</span></div>
-    <div v-if="loading && !downloadUrl" class="loading"><span class="loading-spinner" aria-hidden="true"></span>正在获取数据...</div>
-
     <div class="qr-info-section" v-if="downloadUrl">
       <div class="qr-card">
         <div class="qr-card-header">
@@ -129,14 +126,20 @@
       <h4>填写入库信息（直接写入数据库）</h4>
       <div class="form-group">
         <label>异常类型</label>
-        <select v-model="form.exception_type" @focus="loadTemplateOptions('异常类型')" @open="loadTemplateOptions('异常类型')">
+        <span v-if="eventResult === 'has_event'" class="auto-normal-tag">正常</span>
+        <select v-else v-model="form.exception_type" @focus="loadTemplateOptions('异常类型')" @open="loadTemplateOptions('异常类型')">
           <option value="" disabled>请选择异常类型</option>
-          <option v-for="opt in exceptionOptions" :key="opt" :value="opt">{{ opt }}</option>
+          <option v-for="opt in exceptionOptions" :key="opt" :value="opt" :disabled="opt === '正常' && eventResult === 'no_event'">{{ opt }}</option>
         </select>
       </div>
       <div class="form-group" v-if="eventResult !== 'no_event'">
         <label>备注</label>
-        <textarea v-model="form.remark" placeholder="请输入备注信息"></textarea>
+        <textarea v-model="form.remark" placeholder="手动输入(如果用了模板此处禁填)"></textarea>
+        <br/>
+        <select v-model="form.remark" @focus="loadTemplateOptions('备注模板')" @open="loadTemplateOptions('备注模板')">
+          <option value="" disabled>模板(可选)</option>
+          <option v-for="opt in remarkTemplateOptions" :key="opt" :value="opt">{{ opt }}</option>
+        </select>
       </div>
       <div class="form-grid-2">
         <div class="form-group">
@@ -160,8 +163,8 @@
           <input v-else v-model="form.record_data" />
         </div>
       </div>
-      <button class="btn-save" @click="saveToMySQL" :disabled="saving">
-        {{ saving ? '入库中...' : '直接入库' }}
+      <button class="btn-save" @click="saveToMySQL" :disabled="saving || recordSubmitted">
+        {{ recordSubmitted ? '已入库' : saving ? '入库中...' : '直接入库' }}
       </button>
       <div class="save-success" v-if="saveMsg">{{ saveMsg }}</div>
     </div>
@@ -175,8 +178,8 @@
   margin: 0 auto;
   color: var(--text-primary);
   font-family: var(--font-sans);
-  --panel-muted: #f6f1e7;
-  --panel-hover: #f6f1e7;
+  --panel-muted: var(--surf-1);
+  --panel-hover: var(--surf-1);
 }
 .manual-mode *, .manual-mode *::before, .manual-mode *::after { box-sizing: border-box; }
 .manual-mode button, .manual-mode input, .manual-mode textarea, .manual-mode select { font: inherit; }
@@ -221,7 +224,7 @@
   padding: 6px 10px;
   color: var(--accent-strong);
   background: var(--accent-soft);
-  border: 1px solid #e2ddd4;
+  border: 1px solid var(--brd-light);
   border-radius: 999px;
   font-size: 10px;
   font-weight: 650;
@@ -231,7 +234,7 @@
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(201,106,69,0.1);
+  box-shadow: 0 0 0 3px var(--accent-glow);
 }
 .top-bar { margin-bottom: 14px; }
 .top-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
@@ -241,10 +244,10 @@
   align-items: center;
   gap: 18px;
   padding: 14px 16px;
-  background: rgba(255,255,255,0.78);
+  background: var(--surf-trans-m);
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255,255,255,0.9);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--inset-hi);
   backdrop-filter: blur(18px) saturate(125%);
   -webkit-backdrop-filter: blur(18px) saturate(125%);
 }
@@ -291,7 +294,7 @@
   min-height: 40px;
   padding: 9px 12px;
   color: var(--text-primary);
-  background: #fffdf6;
+  background: var(--surf-2);
   border: 1px solid var(--border-color);
   border-radius: 10px;
   outline: none;
@@ -300,7 +303,7 @@
   transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }
 .input-group input::placeholder { color: var(--text-tertiary); font-family: var(--font-sans); }
-.input-group input:focus { background: #fff; border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
+.input-group input:focus { background: var(--surf-white); border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
 .preview-url {
   margin: 11px 0 0;
   padding: 9px 11px;
@@ -331,25 +334,25 @@
   transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease, border-color 160ms ease;
 }
 .btn-refresh, .btn-save {
-  color: #fff;
+  color: var(--accent-text);
   background: var(--accent);
   border-color: var(--accent-strong);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 5px 14px rgba(201,106,69,0.14);
+  box-shadow: inset 0 1px 0 var(--inset-hi), 0 5px 14px rgba(201,106,69,0.14);
 }
 .btn-event {
   color: var(--accent-strong);
   background: var(--accent-soft);
-  border-color: #e6d3c2;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.7);
+  border-color: var(--brd-10);
+  box-shadow: inset 0 1px 0 var(--inset-hi);
 }
-.btn-timer { color: var(--accent-strong); background: #fff; border-color: var(--border-color); }
-.btn-timer-cancel, .btn-cancel { color: var(--text-secondary); background: #fff; border-color: var(--border-color); }
-.btn-frozen { margin-top: 10px; color: #276b83; background: var(--info-soft); border-color: #dbe4ea; }
+.btn-timer { color: var(--accent-strong); background: var(--surf-white); border-color: var(--border-color); }
+.btn-timer-cancel, .btn-cancel { color: var(--text-secondary); background: var(--surf-white); border-color: var(--border-color); }
+.btn-frozen { margin-top: 10px; color: var(--tx-info); background: var(--info-soft); border-color: var(--brd-4); }
 .btn-refresh:hover:not(:disabled), .btn-event:hover:not(:disabled), .btn-save:hover:not(:disabled),
 .btn-frozen:hover:not(:disabled), .btn-timer:hover:not(:disabled), .btn-timer-cancel:hover:not(:disabled),
 .btn-modal:hover:not(:disabled), .btn-grade:hover:not(:disabled) { transform: translateY(-1px); box-shadow: var(--shadow-md); }
 .btn-refresh:hover:not(:disabled), .btn-save:hover:not(:disabled) { background: var(--accent-strong); }
-.btn-event:hover:not(:disabled), .btn-timer:hover:not(:disabled) { background: #f1e3d5; border-color: #e0cbb4; }
+.btn-event:hover:not(:disabled), .btn-timer:hover:not(:disabled) { background: var(--surf-warm); border-color: var(--brd-warm); }
 .manual-mode button:disabled { opacity: 0.48; cursor: not-allowed; transform: none; box-shadow: none; }
 .duplicate-tip {
   display: flex;
@@ -357,9 +360,9 @@
   gap: 9px;
   margin-bottom: 12px;
   padding: 10px 12px;
-  color: #8c5c17;
+  color: var(--tx-warn);
   background: var(--warning-soft);
-  border: 1px solid #eddbb7;
+  border: 1px solid var(--brd-5);
   border-radius: 10px;
   font-size: 11px;
   line-height: 1.6;
@@ -387,7 +390,7 @@
   margin-bottom: 14px;
   padding: 13px;
   color: var(--text-secondary);
-  background: rgba(255,255,255,0.62);
+  background: var(--surf-trans-l);
   border: 1px solid var(--border-color);
   border-radius: 11px;
   font-size: 11px;
@@ -395,7 +398,7 @@
 .loading-spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid #ddd0bb;
+  border: 2px solid var(--brd-2);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: task-spin 700ms linear infinite;
@@ -412,10 +415,10 @@
   padding: 42px 22px;
   overflow: hidden;
   text-align: center;
-  background-color: rgba(255,255,255,0.66);
-  background-image: linear-gradient(rgba(201,106,69,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(201,106,69,0.025) 1px, transparent 1px);
+  background-color: var(--surf-trans-m);
+  background-image: linear-gradient(var(--accent-grid) 1px, transparent 1px), linear-gradient(90deg, var(--accent-grid) 1px, transparent 1px);
   background-size: 24px 24px;
-  border: 1px dashed #ddd0bb;
+  border: 1px dashed var(--brd-2);
   border-radius: var(--radius-lg);
 }
 .empty-icon {
@@ -425,10 +428,10 @@
   height: 62px;
   margin-bottom: 15px;
   color: var(--accent-strong);
-  background: rgba(248,233,223,0.86);
-  border: 1px solid #e6d3c2;
+  background: var(--surf-warm);
+  border: 1px solid var(--brd-10);
   border-radius: 18px;
-  box-shadow: inset 0 1px 0 #fff, 0 8px 22px rgba(201,106,69,0.07);
+  box-shadow: inset 0 1px 0 var(--inset-hi), 0 8px 22px rgba(201,106,69,0.07);
   font-family: var(--font-mono);
   font-size: 15px;
   font-weight: 750;
@@ -459,10 +462,10 @@
   max-width: 100%;
   height: auto;
   padding: 8px;
-  background: #fff;
-  border: 1px solid #e6ddcb;
+  background: var(--surf-white);
+  border: 1px solid var(--brd-3);
   border-radius: 12px;
-  box-shadow: 0 7px 22px rgba(70,55,35,0.06), inset 0 1px 0 #fff;
+  box-shadow: 0 7px 22px rgba(70,55,35,0.06), inset 0 1px 0 var(--inset-hi);
 }
 .app-status-row { display: flex; justify-content: center; margin-top: 12px; }
 .app-status-badge {
@@ -478,19 +481,19 @@
   font-weight: 700;
 }
 .app-status-badge::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-.app-status-badge.normal { color: #176e52; background: var(--success-soft); border-color: #d9e4d0; }
-.app-status-badge.frozen { color: #276b83; background: var(--info-soft); border-color: #dbe4ea; }
-.app-status-badge.unknown { color: #b04b45; background: var(--danger-soft); border-color: #f0d6cc; }
+.app-status-badge.normal { color: var(--tx-ok); background: var(--success-soft); border-color: var(--brd-7); }
+.app-status-badge.frozen { color: var(--tx-info); background: var(--info-soft); border-color: var(--brd-4); }
+.app-status-badge.unknown { color: var(--tx-danger); background: var(--danger-soft); border-color: var(--brd-8); }
 .side-info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: center; gap: 9px; min-width: 0; padding: 16px; }
 .info-card {
   min-width: 0;
   padding: 11px 12px;
-  background: #fffdf6;
+  background: var(--surf-2);
   border: 1px solid var(--border-color);
   border-radius: 11px;
   transition: border-color 160ms ease, background 160ms ease;
 }
-.info-card:hover { background: #fff; border-color: #ddd0bb; }
+.info-card:hover { background: var(--surf-white); border-color: var(--brd-2); }
 .info-card-label {
   margin-bottom: 5px;
   color: var(--text-tertiary);
@@ -506,8 +509,8 @@
 .version-card { margin-bottom: 14px; background: var(--bg-card); }
 .version-card .version-value { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 11px; }
 .version-card .ver-item { padding: 4px 8px; color: var(--text-secondary); background: var(--panel-muted); border: 1px solid var(--border-color); border-radius: 7px; font-family: var(--font-mono); }
-.version-card .ver-mismatch { padding: 4px 8px; color: #b04b45; background: var(--danger-soft); border: 1px solid #f0d6cc; border-radius: 7px; font-weight: 700; }
-.btn-stop-delivery { min-height: 32px; margin-top: 9px; padding: 6px 12px; color: #b04b45; background: var(--danger-soft); border: 1px solid #f0d6cc; border-radius: 8px; font-size: 10px; font-weight: 650; cursor: pointer; }
+.version-card .ver-mismatch { padding: 4px 8px; color: var(--tx-danger); background: var(--danger-soft); border: 1px solid var(--brd-8); border-radius: 7px; font-weight: 700; }
+.btn-stop-delivery { min-height: 32px; margin-top: 9px; padding: 6px 12px; color: var(--tx-danger); background: var(--danger-soft); border: 1px solid var(--brd-8); border-radius: 8px; font-size: 10px; font-weight: 650; cursor: pointer; }
 .stop-delivery-msg { margin-top: 7px; color: var(--success); font-size: 10px; font-weight: 600; }
 .timer-panel {
   display: grid;
@@ -530,7 +533,7 @@
   padding: 7px 8px;
   color: var(--text-primary);
   text-align: center;
-  background: #fffdf6;
+  background: var(--surf-2);
   border: 1px solid var(--border-color);
   border-radius: 9px;
   outline: none;
@@ -541,14 +544,14 @@
 .timer-status { margin-top: 8px; color: var(--accent-strong); font-size: 10px; line-height: 1.6; }
 .timer-divider { width: 1px; background: var(--border-color); }
 .timer-right { min-width: 0; }
-.event-result { padding: 12px 13px; background: var(--success-soft); border: 1px solid #d9e4d0; border-radius: 11px; font-size: 11px; line-height: 1.7; }
-.event-result.no-event { text-align: left; background: #fffdf6; border-color: var(--border-color); }
+.event-result { padding: 12px 13px; background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 11px; font-size: 11px; line-height: 1.7; }
+.event-result.no-event { text-align: left; background: var(--surf-2); border-color: var(--border-color); }
 .event-result.no-event .event-label { font-size: 11px; }
 .event-result.no-event .event-value { font-size: 18px; font-weight: 700; }
 .event-label, .frozen-label { margin-bottom: 3px; color: var(--text-tertiary); font-family: var(--font-mono); font-size: 8px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; }
 .event-value { color: var(--text-primary); font-size: 12px; font-weight: 650; }
 .event-value.highlight { color: var(--accent-strong); font-family: var(--font-mono); font-size: 22px; line-height: 1.3; }
-.event-compare { margin-top: 8px; padding: 7px 9px; color: var(--text-secondary); background: rgba(255,255,255,0.72); border: 1px solid #e6ddcb; border-radius: 8px; font-size: 10px; }
+.event-compare { margin-top: 8px; padding: 7px 9px; color: var(--text-secondary); background: var(--surf-trans-m); border: 1px solid var(--brd-3); border-radius: 8px; font-size: 10px; }
 .event-compare .diff { color: var(--accent-strong); font-family: var(--font-mono); font-weight: 700; }
 .attribution-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .attr-tag { display: inline-flex; align-items: center; min-height: 22px; padding: 3px 8px; color: #ffffff; background: #2f6b46; border: 1px solid #2f6b46; border-radius: 6px; font-family: var(--font-mono); font-size: 9px; font-weight: 700; }
@@ -556,26 +559,26 @@
 .attr-tag.adjust { color: #ffffff; background: #b5651d; border-color: #b5651d; }
 .attr-tag.singular { color: #ffffff; background: #3a6ea5; border-color: #3a6ea5; }
 .attr-tag.tenjin { color: #ffffff; background: #6b4fa6; border-color: #6b4fa6; }
-.no-attribution { display: inline-block; margin-top: 8px; padding: 5px 8px; color: #8c5c17; background: var(--warning-soft); border: 1px solid #eddbb7; border-radius: 7px; font-size: 10px; font-weight: 650; }
-.event-placeholder { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 70px; padding: 12px; color: var(--text-tertiary); background: var(--panel-muted); border: 1px dashed #ddd0bb; border-radius: 10px; font-size: 10px; }
-.event-placeholder-icon { position: relative; width: 15px; height: 15px; border: 1.5px solid #a99f8c; border-radius: 50%; }
-.event-placeholder-icon::after { content: ''; position: absolute; right: -4px; bottom: -3px; width: 6px; height: 1.5px; background: #a99f8c; transform: rotate(45deg); border-radius: 2px; }
+.no-attribution { display: inline-block; margin-top: 8px; padding: 5px 8px; color: var(--tx-warn); background: var(--warning-soft); border: 1px solid var(--brd-5); border-radius: 7px; font-size: 10px; font-weight: 650; }
+.event-placeholder { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 70px; padding: 12px; color: var(--text-tertiary); background: var(--panel-muted); border: 1px dashed var(--brd-2); border-radius: 10px; font-size: 10px; }
+.event-placeholder-icon { position: relative; width: 15px; height: 15px; border: 1.5px solid var(--tx-5); border-radius: 50%; }
+.event-placeholder-icon::after { content: ''; position: absolute; right: -4px; bottom: -3px; width: 6px; height: 1.5px; background: var(--tx-5); transform: rotate(45deg); border-radius: 2px; }
 .frozen-reason-box { display: grid; gap: 7px; margin-top: 9px; }
 .frozen-reason-input, .frozen-reason-select {
   width: 100%;
   min-height: 36px;
   padding: 8px 10px;
   color: var(--text-primary);
-  background: #fff;
+  background: var(--surf-white);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   outline: none;
   font-size: 10px;
 }
 .frozen-reason-input:focus, .frozen-reason-select:focus { border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
-.frozen-reason-select:disabled { color: var(--text-tertiary); background: #f3eee4; cursor: not-allowed; }
-.frozen-remark-tip { margin-top: 8px; color: #8c5c17; font-size: 10px; line-height: 1.6; }
-.frozen-result { margin-top: 9px; padding: 9px 11px; color: #276b83; background: var(--info-soft); border: 1px solid #dbe4ea; border-radius: 9px; }
+.frozen-reason-select:disabled { color: var(--text-tertiary); background: var(--surf-beige); cursor: not-allowed; }
+.frozen-remark-tip { margin-top: 8px; color: var(--tx-warn); font-size: 10px; line-height: 1.6; }
+.frozen-result { margin-top: 9px; padding: 9px 11px; color: var(--tx-info); background: var(--info-soft); border: 1px solid var(--brd-4); border-radius: 9px; }
 .frozen-value { font-size: 10px; line-height: 1.6; }
 .retest-frozen-tip { margin-top: 8px; color: var(--text-tertiary); font-size: 10px; line-height: 1.6; }
 .form-section {
@@ -596,7 +599,7 @@
   min-height: 38px;
   padding: 8px 11px;
   color: var(--text-primary);
-  background: #fffdf6;
+  background: var(--surf-2);
   border: 1px solid var(--border-color);
   border-radius: 9px;
   outline: none;
@@ -604,20 +607,20 @@
   transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }
 .form-group textarea { min-height: 76px; resize: vertical; line-height: 1.7; }
-.form-group input:focus, .form-group select:focus, .form-group textarea:focus { background: #fff; border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
-.form-group input:disabled { color: var(--text-secondary); background: #f3eee4; cursor: not-allowed; }
+.form-group input:focus, .form-group select:focus, .form-group textarea:focus { background: var(--surf-white); border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
+.form-group input:disabled { color: var(--text-secondary); background: var(--surf-beige); cursor: not-allowed; }
 .form-group br { display: none; }
 .form-group textarea + select, .form-group br + select { margin-top: 8px; }
 .date-source-toggle { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
-.date-source-btn { min-height: 28px; padding: 4px 9px; color: var(--text-secondary); background: #fff; border: 1px solid var(--border-color); border-radius: 7px; font-size: 9px; font-weight: 600; cursor: pointer; }
-.date-source-btn.active { color: var(--accent-strong); background: var(--accent-soft); border-color: #e6d3c2; }
+.date-source-btn { min-height: 28px; padding: 4px 9px; color: var(--text-secondary); background: var(--surf-white); border: 1px solid var(--border-color); border-radius: 7px; font-size: 9px; font-weight: 600; cursor: pointer; }
+.date-source-btn.active { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--brd-10); }
 .date-readonly { font-family: var(--font-mono); }
-.retest-date { color: var(--accent-strong) !important; background: var(--accent-soft) !important; border-color: #e6d6c0 !important; }
+.retest-date { color: var(--accent-strong) !important; background: var(--accent-soft) !important; border-color: var(--brd-13) !important; }
 .form-btn-row { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 4px; }
-.save-success-tag { display: inline-flex; align-items: center; min-height: 30px; padding: 5px 10px; color: #176e52; background: var(--success-soft); border: 1px solid #d9e4d0; border-radius: 8px; font-size: 10px; font-weight: 650; }
-.save-success { margin-top: 10px; padding: 9px 11px; color: #176e52; background: var(--success-soft); border: 1px solid #d9e4d0; border-radius: 9px; font-size: 11px; }
-.auto-normal-tag { display: inline-flex; padding: 7px 12px; color: #176e52; background: var(--success-soft); border: 1px solid #d9e4d0; border-radius: 8px; font-size: 11px; font-weight: 650; }
-.graded-warning { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 13px; padding: 9px 11px; color: #8c5c17; background: var(--warning-soft); border: 1px solid #eddbb7; border-radius: 9px; font-size: 10px; line-height: 1.7; }
+.save-success-tag { display: inline-flex; align-items: center; min-height: 30px; padding: 5px 10px; color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 8px; font-size: 10px; font-weight: 650; }
+.save-success { margin-top: 10px; padding: 9px 11px; color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 9px; font-size: 11px; }
+.auto-normal-tag { display: inline-flex; padding: 7px 12px; color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 8px; font-size: 11px; font-weight: 650; }
+.graded-warning { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 13px; padding: 9px 11px; color: var(--tx-warn); background: var(--warning-soft); border: 1px solid var(--brd-5); border-radius: 9px; font-size: 10px; line-height: 1.7; }
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -639,10 +642,10 @@
   overflow-y: auto;
   color: var(--text-primary);
   text-align: left;
-  background: linear-gradient(145deg, rgba(255,255,255,0.96), rgba(250,246,238,0.9));
-  border: 1px solid rgba(255,255,255,0.82);
+  background: var(--card-grad);
+  border: 1px solid var(--brd-white);
   border-radius: 20px;
-  box-shadow: inset 0 1px 0 #fff, var(--shadow-lg);
+  box-shadow: inset 0 1px 0 var(--inset-hi), var(--shadow-lg);
   backdrop-filter: blur(26px) saturate(140%);
   -webkit-backdrop-filter: blur(26px) saturate(140%);
 }
@@ -650,11 +653,11 @@
 .modal-title { margin-bottom: 8px; color: var(--text-primary); font-size: 17px; line-height: 1.5; font-weight: 750; }
 .modal-desc { margin-bottom: 18px; color: var(--text-secondary); font-size: 11px; line-height: 1.8; }
 .modal-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.btn-modal.btn-retest { color: #fff; background: var(--accent); border-color: var(--accent-strong); }
-.btn-modal.btn-cancel { color: var(--text-secondary); background: rgba(255,255,255,0.72); border-color: var(--border-color); }
+.btn-modal.btn-retest { color: var(--accent-text); background: var(--accent); border-color: var(--accent-strong); }
+.btn-modal.btn-cancel { color: var(--text-secondary); background: var(--surf-trans-m); border-color: var(--border-color); }
 .feedback { padding: 9px 11px; border-radius: 8px; font-size: 10px; line-height: 1.6; }
-.feedback-ok { color: #176e52; background: var(--success-soft); border: 1px solid #d9e4d0; }
-.feedback-err { color: #b04b45; background: var(--danger-soft); border: 1px solid #f0d6cc; }
+.feedback-ok { color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); }
+.feedback-err { color: var(--tx-danger); background: var(--danger-soft); border: 1px solid var(--brd-8); }
 @media (max-width: 700px) {
   .workspace-heading { align-items: flex-start; }
   .combined-action-bar { grid-template-columns: 1fr; gap: 12px; }
@@ -694,25 +697,21 @@
 </style>
 
 <script setup>
-import {ref, reactive, watch, nextTick, onUnmounted, onMounted} from 'vue'
+import {ref, reactive, watch, nextTick, onUnmounted, onDeactivated, onMounted} from 'vue'
 import { renderQRToCanvas } from '../utils/qrcode.js'
 import { useTemplateOptions } from '../utils/useTemplateOptions.js'
 import { useAppStatus } from '../utils/useAppStatus.js'
+import { hasRecentAttributionEvent } from '../utils/attribTimeRecheck.js'
 import {
   fetchObtain,
   fetchEvent,
   fetchAllAttributions,
-  fetchFrozen,
   insertRecord,
-  uploadFrozenV2,
-  fetchCountByRecorder
+  uploadFrozenV2
 } from '../api/index.js'
 const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } = useAppStatus()
-const emit = defineEmits(['error'])
-// const exceptionOptions = ['正常','iOS16闪退','iOS13/14/16均闪退','需要iOS18以上','地区不支持','硬件版本过低','超过10分钟0上报','越狱检测','其他','验证已解决']
-// const frozenReasonOptions = ['需要iOS17以上','需要登陆后使用，无法注册','卡死在加载页进不去','非英语汉语软件，看不懂','网络检测，无法进入','需要订阅后使用','事件机制成因不明','逻辑混乱，无法正常游玩或使用']
-const { exceptionOptions, frozenReasonOptions, loadTemplateOptions, preloadAllTemplateOptions } = useTemplateOptions()
-const softwareType=ref('')
+const emit = defineEmits(['error', 'record-saved'])
+const { exceptionOptions, remarkTemplateOptions, frozenReasonOptions, frozenRemarkForbidden, loadTemplateOptions, preloadAllTemplateOptions } = useTemplateOptions()
 const appId = ref('')
 const frozenDone = ref(false)
 const frozenReasonText = ref('')
@@ -737,6 +736,7 @@ const saving = ref(false)
 const saveMsg = ref('')
 const taskId = ref(null)
 const qrCanvas = ref(null)
+const recordSubmitted = ref(false)
 const timerSeconds = ref(30)
 const timerCountdown = ref(0)
 let timerMsg = ref('')
@@ -745,6 +745,9 @@ let isFrozen=ref('')
 const MAX_RETRIES = 5
 let retryCount = 0
 const currentUserRole = ref(localStorage.getItem('accType') || '')
+// 冻结成功后的静默 status 校验：与 AutoMode 保持同款节奏
+const STATUS_CHECK_DELAY = 800
+let statusCheckTimer = null
 const form = reactive(
     {
       exception_type: '',
@@ -758,38 +761,11 @@ function getTodayStr() {
   return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate()
 }
 
-async function fetchDataByName(){
-  const json = await fetchCountByRecorder()
-  if(json.success){
-    alert("用户"+localStorage.getItem('userName') +"已入库"+json.data+"条")
-  }else{
-    alert("获取事件数失败，请联系工作人员")
-  }
-}
-
 function trimApplyTime(raw) {
   if (!raw) return ''
   const idx = raw.indexOf('.')
   return idx > -1 ? raw.substring(0, idx) : raw
 }
-
-// async function renderQR(url) {
-//   await nextTick()
-//   if (url && qrCanvas.value) {
-//     try {
-//       await QRCode.toCanvas(qrCanvas.value, url, {
-//         width: 256,
-//         margin: 2,
-//         color: {
-//           dark: '#000000',
-//           light: '#ffffff'
-//         }
-//       })
-//     } catch (e) { console.error('QR码生成失败:', e) }
-//   }
-// }
-
-watch(downloadUrl, (val) => { renderQR(val) })
 
 async function fetchData() {
   const id = appId.value.trim(); if (!id) return
@@ -803,9 +779,6 @@ async function fetchData() {
       applyTime.value = trimApplyTime(json.data.applyTime || '')
       originalCurrentTargetNum.value = json.data.currentTargetNum ?? null
       setTaskStatus(json.data.status)
-      if(originalCurrentTargetNum.value<=1||originalCurrentTargetNum.value===0){
-        alert("初始originalCurrentTargetNum数小于等于1或等于0，后续测试期间可能会没有归因，请注意")
-      }
     } else {
       emit('error', '接口返回异常：' + (json.resultMsg || '未知错误'))
     }
@@ -847,9 +820,18 @@ async function queryEvent() {
       const newCurrent = eventJson.data.currentTargetNum; eventId.value = eventJson.data.id ?? null
       if (newCurrent !== originalCurrentTargetNum.value) {
         eventResult.value = 'has_event'; newCurrentTargetNum.value = newCurrent
+        form.exception_type = '正常'
       }
       else {
-        eventResult.value = 'no_event'
+        // currentTargetNum 未变化时，若四个归因接口存在 createTime 与本机时间误差一小时以内的记录，
+        // 说明其实是刚产生的事件，改判为“有事件 · 正常”；否则保持“无事件”
+        if (hasRecentAttributionEvent(attrResults)) {
+          eventResult.value = 'has_event'
+          newCurrentTargetNum.value = newCurrent
+          form.exception_type = '正常'
+        } else {
+          eventResult.value = 'no_event'
+        }
       }
     } else {
       emit('error', '事件接口返回异常：' + (eventJson.resultMsg || '未知错误'))
@@ -927,6 +909,34 @@ async function doFrozen() {
   }
 }
 
+// 冻结成功后静默拉一次事件接口，用返回的 status 更新徽章（否则 UI 上会停留在"正常"）
+async function silentRefreshTaskStatus() {
+  if (!bundleId.value) return
+  try {
+    const json = await fetchEvent(bundleId.value)
+    if (!json || !json.success || !json.data) {
+      console.warn('静默校验应用状态失败：', json && (json.resultMsg || json.message))
+      return
+    }
+    if (json.data.status === undefined || json.data.status === null) {
+      console.warn('事件接口未返回 status 字段，保留当前应用状态显示')
+      return
+    }
+    setTaskStatus(json.data.status)
+  } catch (e) {
+    console.warn('静默校验应用状态异常：', e.message)
+  }
+}
+
+watch(frozenDone, (val) => {
+  if (!val) return
+  if (statusCheckTimer) clearTimeout(statusCheckTimer)
+  statusCheckTimer = setTimeout(() => {
+    statusCheckTimer = null
+    silentRefreshTaskStatus()
+  }, STATUS_CHECK_DELAY)
+})
+
 function generateSubmissionId() {
   const bytes = new Uint8Array(16)
   crypto.getRandomValues(bytes)
@@ -935,15 +945,27 @@ function generateSubmissionId() {
       .join('')
 }
 
-async function saveToMySQL() {
-  emit('record-saved')
+async function saveToMySQL(opts) {
+  // 自动化或外部链式调用可传 { silent: true } 抑制阻塞式 alert；手动点击（MouseEvent）不受影响
+  const silent = !!(opts && opts.silent === true)
+  if (recordSubmitted.value) return
   if (!form.exception_type.trim()) { emit('error', '请选择异常类型'); return }
+  if (saving.value) return
   saving.value = true; saveMsg.value = ''
-  if(newCurrentTargetNum.value===0||newCurrentTargetNum.value===null){
-    attributions.value=[]
-    alert('无新增事件token，即使原本的token有归因，也不会被设置在字段内')
+  if (newCurrentTargetNum.value === 0 || newCurrentTargetNum.value === null) {
+    attributions.value = []
+    if (!silent) alert('无新增事件token，即使原本的token有归因，也不会被设置在字段内')
   }
-  let finalRemark = eventResult.value === 'no_event' ? frozenReasonText.value.trim() : form.remark.trim()
+  let finalRemark = ''
+  if (eventResult.value === 'no_event') {
+    const frozenVal = frozenReasonText.value.trim()
+    const forbidden = frozenRemarkForbidden.value || []
+    if (!forbidden.includes(frozenVal)) {
+      finalRemark = frozenVal
+    }
+  } else {
+    finalRemark = form.remark.trim()
+  }
   if (isFrozen.value) {
     finalRemark += isFrozen.value
   }
@@ -961,6 +983,7 @@ async function saveToMySQL() {
       bundleId: bundleId.value,
       ascribe: (attributions.value || []).join(';'),
       appId: appId.value,
+      taskId: taskId.value,
       event_number: newCurrentTargetNum.value,
       exception_type: form.exception_type.trim(),
       record_data: finalRecordData,
@@ -970,9 +993,11 @@ async function saveToMySQL() {
       submissionId: generateSubmissionId()
     })
     if (json.success) {
-      saveMsg.value = '✅ ' + (json.resultMsg || '入库成功')
+      recordSubmitted.value = true
+      saveMsg.value = '✅ ' + (json.message || json.resultMsg || '入库成功')
+      emit('record-saved')
     }
-    else { emit('error', json.resultMsg || '入库失败') }
+    else { emit('error', json.message || json.resultMsg || '入库失败') }
   } catch (e) { emit('error', '入库请求失败：' + e.message) }
   finally { saving.value = false }
 }
@@ -1001,6 +1026,7 @@ function resetState() {
   frozenDone.value = false
   frozenReasonText.value = ''
   frozenReasonSelect.value = ''
+  recordSubmitted.value = false
   resetTaskStatus()
 }
 
@@ -1033,11 +1059,17 @@ function cancelTimer() {
   timerCountdown.value = 0
   timerMsg.value = ''
 }
-onMounted(() => { preloadAllTemplateOptions() })
-onUnmounted(() => { cancelTimer() })
 onMounted(() => {
+  preloadAllTemplateOptions()
   timerMsg.value='计时结束后内容会在这里显示'
-}
-)
+})
+onUnmounted(() => {
+  cancelTimer()
+  if (statusCheckTimer) { clearTimeout(statusCheckTimer); statusCheckTimer = null }
+})
+onDeactivated(() => {
+  cancelTimer()
+  if (statusCheckTimer) { clearTimeout(statusCheckTimer); statusCheckTimer = null }
+})
 watch(downloadUrl, async (val) => { await nextTick(); renderQRToCanvas(qrCanvas.value, val) })
 </script>

@@ -116,8 +116,8 @@
             <div class="event-result no-event" v-if="eventResult === 'no_event'">
               <div class="event-label">查询结果</div>
               <div class="event-value">无事件</div>
-              <button class="btn-frozen" @click="doFrozen" :disabled="frozenLoading || frozenDone" v-if="!isRetestMode">
-                {{ frozenDone ? '已冻结' : frozenLoading ? '冻结中...' : '冻结应用' }}
+              <button class="btn-frozen" @click="doFrozen" :disabled="frozenLoading || frozenDone || isTaskFrozen" v-if="!isRetestMode">
+                {{ (isTaskFrozen || frozenDone) ? '已冻结' : frozenLoading ? '冻结中...' : '冻结应用' }}
               </button>
               <div class="retest-frozen-tip" v-else>复测模式下已禁用冻结功能</div>
               <div class="frozen-remark-tip" v-if="!isRetestMode">备注请写在冻结理由输入框内</div>
@@ -153,7 +153,12 @@
 
       <!-- 四路归因查询 -->
       <div class="attr-section">
-        <h3 class="section-title">归因查询</h3>
+        <div class="attr-section-head">
+          <h3 class="section-title">归因查询</h3>
+          <button class="btn-attr-summary" @click="buildAttrSummary" :disabled="attrSummaryLoading || !bundleId">
+            {{ attrSummaryLoading ? '生成中...' : '生成事件归因总结' }}
+          </button>
+        </div>
         <div class="attr-grid">
           <div v-for="type in ATTR_TYPES" :key="type" class="attr-panel" :class="type">
             <div class="attr-panel-header">
@@ -179,6 +184,54 @@
             </div>
           </div>
         </div>
+
+        <!-- 归因总结面板 -->
+        <div class="attr-summary" v-if="showAttrSummary">
+          <div class="attr-summary-head">
+            <span class="attr-summary-title">当前应用事件归因总结</span>
+            <span class="attr-summary-meta" v-if="attrSummary">{{ attrSummary.bundleId }} · 生成于 {{ attrSummary.generatedAt }}</span>
+            <button class="attr-summary-close" @click="showAttrSummary = false; attrSummary = null">关闭</button>
+          </div>
+          <div v-if="attrSummaryLoading" class="attr-summary-loading">正在拉取四路归因并归一化字段…</div>
+          <div v-else-if="attrSummary" class="attr-summary-body">
+            <div class="summary-ops">
+              <span class="op-chip" :class="{ on: p.count > 0 }" v-for="p in attrSummary.platforms" :key="'op-' + p.type">{{ p.type }} · {{ p.count }}</span>
+              <span class="op-chip" :class="{ on: isTaskFrozen || frozenDone }">{{ (isTaskFrozen || frozenDone) ? '已冻结' : '未冻结' }}</span>
+              <span class="op-chip" :class="{ on: recordSubmitted }">{{ recordSubmitted ? '已入库' : '未入库' }}</span>
+              <span class="op-chip" :class="{ on: eventResult === 'has_event' }">{{ eventResult === 'has_event' ? '有事件' : eventResult === 'no_event' ? '无事件' : '未查询事件' }}</span>
+            </div>
+            <div v-for="p in attrSummary.platforms" :key="p.type" class="summary-platform" :class="p.type">
+              <div class="summary-platform-head">
+                <span class="summary-platform-name">{{ p.type.toUpperCase() }}</span>
+                <span class="summary-platform-count" :class="{ zero: p.count === 0 }">{{ p.count }} 条</span>
+                <button class="summary-toggle-btn" v-if="p.count > 0" @click="p._rawOpen = !p._rawOpen">
+                  {{ p._rawOpen ? '收起原始 JSON' : '查看原始 JSON' }}
+                </button>
+              </div>
+              <div v-if="p.count === 0" class="summary-empty">该平台无归因记录</div>
+              <template v-else>
+                <div class="summary-table-wrap">
+                  <table class="summary-table">
+                    <thead>
+                      <tr><th>事件</th><th>时间</th><th>渠道/来源</th><th>活动</th><th>归因类型</th><th>设备</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, i) in p.rows" :key="i">
+                        <td>{{ row.event || '-' }}</td>
+                        <td>{{ row.time || '-' }}</td>
+                        <td>{{ row.source || '-' }}</td>
+                        <td>{{ row.campaign || '-' }}</td>
+                        <td>{{ row.attrType || '-' }}</td>
+                        <td>{{ row.device || '-' }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <pre v-if="p._rawOpen" class="summary-raw">{{ JSON.stringify(p.records, null, 2) }}</pre>
+              </template>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- 入库表单 -->
@@ -186,9 +239,10 @@
         <h4>填写入库信息（直接写入数据库）</h4>
         <div class="form-group">
           <label>异常类型</label>
-          <select v-model="form.exception_type" @focus="loadTemplateOptions('异常类型')" @open="loadTemplateOptions('异常类型')">
+          <span v-if="eventResult === 'has_event'" class="auto-normal-tag">正常</span>
+          <select v-else v-model="form.exception_type" @focus="loadTemplateOptions('异常类型')" @open="loadTemplateOptions('异常类型')">
             <option value="" disabled>请选择异常类型</option>
-            <option v-for="opt in exceptionOptions" :key="opt" :value="opt">{{ opt }}</option>
+            <option v-for="opt in exceptionOptions" :key="opt" :value="opt" :disabled="opt === '正常' && eventResult === 'no_event'">{{ opt }}</option>
           </select>
         </div>
         <div class="form-group" v-if="eventResult !== 'no_event'">
@@ -472,7 +526,7 @@
               {{ govImport.importing ? '导入中...' : ' 开始批量导入' }}
             </button>
           </div>
-          <div v-if="govImport.msg" class="gov-fb" :class="govImport.msg.startsWith('') ? 'gov-fb-ok' : 'gov-fb-err'">{{ govImport.msg }}</div>
+          <div v-if="govImport.msg" class="gov-fb" :class="govImport.msg.startsWith('✅') ? 'gov-fb-ok' : 'gov-fb-err'">{{ govImport.msg }}</div>
           <div v-if="govImport.details.length > 0" class="gov-import-details">
             <div v-for="(d, idx) in govImport.details" :key="idx" class="gov-import-detail" :class="'gov-detail-' + d.status">
               <span class="gov-detail-tbl">{{ d.table }}</span>
@@ -506,25 +560,35 @@
       </div>
     </div>
     <DevGuide :visible="guideVisible" @close="guideVisible = false" />
+    <PasswordConfirmDialog
+        :visible="flushDialogVisible"
+        @confirm="onFlushConfirmed"
+        @cancel="flushDialogVisible = false"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, watch, nextTick, onUnmounted } from 'vue'
+import { ref, reactive, onMounted, watch, nextTick, onUnmounted, onDeactivated } from 'vue'
 import { renderQRToCanvas } from '../utils/qrcode.js'
 import { useTemplateOptions } from '../utils/useTemplateOptions.js'
 import {
   fetchTask, fetchObtain, fetchEvent, fetchAllAttributions, fetchAttribution, fetchRetestBundle,
-  fetchFrozen, uploadFrozenV2, insertRecord, fetchRandomForRetest,
-  fetchDevHistory, saveDevHistory, clearDevHistory, fetchDevRedisStatus, deleteDevHistoryRecord,
+  uploadFrozenV2, insertRecord,
+  fetchDevHistory, saveDevHistory, clearDevHistory, deleteDevHistoryRecord,
   fetchTableList, fetchTableDescribe, createTable, dropTable,
   addColumn, modifyColumn, dropColumn, executeSQL, batchImport,
-  stopSecondDelivery
+  stopSecondDelivery,
+  saveTestHistory
 } from '../api/index.js'
 import { useAppStatus } from '../utils/useAppStatus.js'
+import { useTestHistoryPref } from '../composables/useTestHistoryPref.js'
 import { generateCurrentTimestamp, trimApplyTime, toStorageDate } from '../utils/date.js'
+import { hasRecentAttributionEvent } from '../utils/attribTimeRecheck.js'
 import DevGuide from './DevGuide.vue'
-const { taskStatus, statusInfo, setTaskStatus, resetTaskStatus } = useAppStatus()
+import PasswordConfirmDialog from './PasswordConfirmDialog.vue'
+const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } = useAppStatus()
+const { testHistoryTtl } = useTestHistoryPref()
 const emit = defineEmits(['error', 'record-saved'])
 const currentVersion = ref('')
 const checkVerion = ref('')
@@ -539,8 +603,9 @@ const guideVisible = ref(false)
 const ATTR_TYPES = ['appflyer', 'adjust', 'singular', 'tenjin']
 // const frozenReasonOptions = ['需要iOS17以上','需要登陆后使用，无法注册','卡死在加载页进不去','非英语汉语软件，看不懂','网络检测，无法进入','需要订阅后使用','事件机制成因不明','逻辑混乱，无法正常游玩或使用']
 const MAX_RETRIES = 5
-const { exceptionOptions, remarkTemplateOptions, frozenReasonOptions, loadTemplateOptions, preloadAllTemplateOptions } = useTemplateOptions()
+const { exceptionOptions, remarkTemplateOptions, frozenReasonOptions, frozenRemarkForbidden, loadTemplateOptions, preloadAllTemplateOptions } = useTemplateOptions()
 const downloadUrl = ref('')
+const flushDialogVisible = ref(false)
 const bundleId = ref('')
 const originalCurrentTargetNum = ref(null)
 const eventResult = ref('')
@@ -574,6 +639,8 @@ let isFrozen = ref('')
 let isSubmit = true
 let retryCount = 0
 let retryTimer = null
+const STATUS_CHECK_DELAY = 800
+let statusCheckTimer = null
 
 const attrStates = reactive({
   appflyer: { bundleId: '', data: [], loading: false, count: null, queried: false },
@@ -581,6 +648,11 @@ const attrStates = reactive({
   singular: { bundleId: '', data: [], loading: false, count: null, queried: false },
   tenjin: { bundleId: '', data: [], loading: false, count: null, queried: false }
 })
+
+// 归因总结面板状态
+const showAttrSummary = ref(false)
+const attrSummaryLoading = ref(false)
+const attrSummary = ref(null)
 
 const form = reactive({
   exception_type: '',
@@ -673,12 +745,15 @@ function fillAttrBundleIds(bid) {
 
 function confirmRefresh() {
   if (!isSubmit && downloadUrl.value) {
-    if (confirm('请确认是否已入库该条测试数据，刷新会导致数据丢失！')) {
-      fetchData()
-    }
+    flushDialogVisible.value = true
   } else {
     fetchData()
   }
+}
+
+function onFlushConfirmed() {
+  flushDialogVisible.value = false
+  fetchData()
 }
 
 async function fetchData() {
@@ -712,9 +787,6 @@ async function fetchData() {
       setTaskStatus(json.data.status)
       isSubmit = false
       fillAttrBundleIds(bundleId.value)
-      if (originalCurrentTargetNum.value <= 1 || originalCurrentTargetNum.value === 0) {
-        alert('初始originalCurrentTargetNum数小于等于1或等于0，后续测试期间可能会没有归因，请注意')
-      }
     } else {
       showRetestModal.value = true
     }
@@ -757,9 +829,6 @@ async function fetchByAppId() {
       isSubmit = false
       taskId.value = json.data.id ?? null
       fillAttrBundleIds(bundleId.value)
-      if (originalCurrentTargetNum.value <= 1 || originalCurrentTargetNum.value === 0) {
-        alert('初始originalCurrentTargetNum数小于等于1或等于0，后续测试期间可能会没有归因，请注意')
-      }
     } else {
       emit('error', '接口返回异常：' + (json.resultMsg || '未知错误'))
     }
@@ -796,6 +865,9 @@ function resetState() {
   resetTaskStatus()
   frozenReasonText.value = ''
   frozenReasonSelect.value = ''
+  appIds.value = ''
+  appId.value = ''
+  if (statusCheckTimer) { clearTimeout(statusCheckTimer); statusCheckTimer = null }
   currentVersion.value = ''
   checkVerion.value = ''
   versionMismatch.value = false
@@ -831,6 +903,9 @@ function resetTaskState() {
     attrStates[type].count = null
     attrStates[type].queried = false
   }
+  showAttrSummary.value = false
+  attrSummary.value = null
+  attrSummaryLoading.value = false
 }
 
 async function retestFlow() {
@@ -896,13 +971,21 @@ async function queryEvent() {
       } else {
         versionMismatch.value = false
       }
-      eventId.value = eventJson.data.id ?? null
       if (originalCurrentTargetNum.value !== null) {
         if (newCurrent !== originalCurrentTargetNum.value) {
           eventResult.value = 'has_event'
           newCurrentTargetNum.value = newCurrent
+          form.exception_type = '正常'
         } else {
-          eventResult.value = 'no_event'
+          // currentTargetNum 未变化时，若四个归因接口存在 createTime 与本机时间误差一小时以内的记录，
+          // 说明其实是刚产生的事件，改判为“有事件 · 正常”；否则保持“无事件”
+          if (hasRecentAttributionEvent(attrResults)) {
+            eventResult.value = 'has_event'
+            newCurrentTargetNum.value = newCurrent
+            form.exception_type = '正常'
+          } else {
+            eventResult.value = 'no_event'
+          }
         }
       } else {
         newCurrentTargetNum.value = newCurrent
@@ -987,7 +1070,105 @@ async function querySingleAttr(type) {
   }
 }
 
+// ===== 当前应用事件归因总结（一键生成，适配 4 平台不同字段形态）=====
+// 每个平台字段名不同，这里用「候选键优先级」把异构记录归一化成统一展示列。
+const ATTR_FIELD_PRIORITY = {
+  appflyer: {
+    event: ['event_name', 'eventName', 'event'],
+    time: ['event_time', 'eventTime', 'timestamp', 'createdAt', 'createTime', 'lastReportTime'],
+    source: ['media_source', 'mediaSource', 'channel', 'source', 'network'],
+    campaign: ['campaign', 'campaign_name', 'campaignName'],
+    attrType: ['af_attribution_type', 'attributionType', 'matchedBy', 'status', 'redownload'],
+    device: ['device_model', 'deviceModel', 'model', 'os', 'platform']
+  },
+  adjust: {
+    event: ['event_name', 'event', 'action', 'name'],
+    time: ['created_at', 'createdAt', 'event_time', 'timestamp', 'date', 'lastReportTime'],
+    source: ['network_name', 'tracker_name', 'tracker', 'source', 'network'],
+    campaign: ['campaign', 'campaign_name'],
+    attrType: ['attribution_type', 'event_response', 'response', 'status'],
+    device: ['device_type', 'os_name', 'os', 'platform']
+  },
+  singular: {
+    event: ['event', 'event_name', 'name'],
+    time: ['time', 'timestamp', 'event_time', 'created_at', 'createdAt', 'date', 'lastReportTime'],
+    source: ['source', 'channel', 'network', 'medium'],
+    campaign: ['campaign'],
+    attrType: ['status', 'type', 'attribution', 'attribution_type'],
+    device: ['device', 'os', 'platform', 'model']
+  },
+  tenjin: {
+    event: ['event', 'event_name', 'name'],
+    time: ['time', 'date', 'event_time', 'created_at', 'createdAt', 'timestamp', 'lastReportTime'],
+    source: ['source', 'network', 'ad_network', 'channel'],
+    campaign: ['campaign'],
+    attrType: ['status', 'attribution_type', 'type'],
+    device: ['os', 'device', 'platform', 'model']
+  }
+}
+
+function pickAttrField(record, keys) {
+  if (!record || typeof record !== 'object') return ''
+  for (const k of keys) {
+    const v = record[k]
+    if (v !== null && v !== undefined && String(v).trim() !== '') {
+      return typeof v === 'object' ? JSON.stringify(v) : String(v)
+    }
+  }
+  return ''
+}
+
+function normalizeAttrRow(type, record) {
+  const map = ATTR_FIELD_PRIORITY[type] || ATTR_FIELD_PRIORITY.appflyer
+  return {
+    event: pickAttrField(record, map.event),
+    time: pickAttrField(record, map.time),
+    source: pickAttrField(record, map.source),
+    campaign: pickAttrField(record, map.campaign),
+    attrType: pickAttrField(record, map.attrType),
+    device: pickAttrField(record, map.device)
+  }
+}
+
+async function buildAttrSummary() {
+  if (!bundleId.value) { emit('error', '请先刷新数据 / 用有效 App ID 生成任务，获取 bundleId 后再生成归因总结'); return }
+  attrSummaryLoading.value = true
+  showAttrSummary.value = true
+  emit('error', '')
+  try {
+    const attrResults = await fetchAllAttributions(bundleId.value)
+    const platforms = []
+    for (const item of (attrResults || [])) {
+      const type = item.type
+      const json = item.json
+      let records = []
+      if (json && json.success && json.data) {
+        if (Array.isArray(json.data)) records = json.data
+        else if (typeof json.data === 'object') records = [json.data]
+      }
+      platforms.push({
+        type,
+        count: records.length,
+        records,
+        rows: records.map(r => normalizeAttrRow(type, r)),
+        _rawOpen: false
+      })
+    }
+    attrSummary.value = {
+      bundleId: bundleId.value,
+      generatedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+      platforms
+    }
+  } catch (e) {
+    emit('error', '归因总结生成失败：' + e.message)
+    showAttrSummary.value = false
+  } finally {
+    attrSummaryLoading.value = false
+  }
+}
+
 async function doFrozen() {
+  if (isTaskFrozen.value) { frozenMsg.value = '该应用已被冻结，无法二次冻结'; return }
   if (frozenDone.value) return
   if (!taskId.value) { emit('error', '当前任务缺少 taskId，请点“刷新数据”获取任务或用有效 App ID 生成后再冻结'); return }
   const remark = frozenReasonText.value.trim() || frozenReasonSelect.value
@@ -1023,16 +1204,55 @@ async function doFrozen() {
   }
 }
 
-async function saveToMySQL() {
-  emit('record-saved')
+// 冻结成功后静默拉一次事件接口，用返回的 status 更新徽章（否则 UI 上会停留在"正常"）
+async function silentRefreshTaskStatus() {
+  if (!bundleId.value) return
+  try {
+    const json = await fetchEvent(bundleId.value)
+    if (!json || !json.success || !json.data) {
+      console.warn('静默校验应用状态失败：', json && (json.resultMsg || json.message))
+      return
+    }
+    if (json.data.status === undefined || json.data.status === null) {
+      console.warn('事件接口未返回 status 字段，保留当前应用状态显示')
+      return
+    }
+    setTaskStatus(json.data.status)
+  } catch (e) {
+    console.warn('静默校验应用状态异常：', e.message)
+  }
+}
+
+watch(frozenDone, (val) => {
+  if (!val) return
+  if (statusCheckTimer) clearTimeout(statusCheckTimer)
+  statusCheckTimer = setTimeout(() => {
+    statusCheckTimer = null
+    silentRefreshTaskStatus()
+  }, STATUS_CHECK_DELAY)
+})
+
+async function saveToMySQL(opts) {
+  // 自动化或外部链式调用可传 { silent: true } 抑制阻塞式 alert；手动点击（MouseEvent）不受影响
+  const silent = !!(opts && opts.silent === true)
   if (recordSubmitted.value) return
   if (!form.exception_type.trim()) { emit('error', '请选择异常类型'); return }
+  if (saving.value) return
   saving.value = true
   if (newCurrentTargetNum.value === 0 || newCurrentTargetNum.value === null) {
     attributions.value = []
-    alert('无新增事件token，即使原本的token有归因，也不会被设置在字段内')
+    if (!silent) alert('无新增事件token，即使原本的token有归因，也不会被设置在字段内')
   }
-  let finalRemark = eventResult.value === 'no_event' ? frozenReasonText.value.trim() : form.remark.trim()
+  let finalRemark = ''
+  if (eventResult.value === 'no_event') {
+    const frozenVal = frozenReasonText.value.trim()
+    const forbidden = frozenRemarkForbidden.value || []
+    // Bug 修复：只要冻结理由「包含」任一屏蔽词（子串匹配）就不写入备注
+    const hitForbidden = forbidden.some(w => w && frozenVal.includes(w))
+    if (frozenVal && !hitForbidden) { finalRemark = frozenVal }
+  } else {
+    finalRemark = form.remark.trim()
+  }
   if (isFrozen.value) {
     finalRemark += isFrozen.value
   }
@@ -1042,12 +1262,15 @@ async function saveToMySQL() {
   if (isRetestMode.value) {
     form.record_data = generateCurrentTimestamp()
   }
+  // '/'-separated 视为最终入库格式（例如 '2026/12/7'），直接透传；'T' 视为 ISO 时间戳；否则按 ISO 日期解析
   const finalRecordData = form.record_data.includes('T')
       ? form.record_data
       : form.record_data.includes('/')
-          ? toStorageDate(form.record_data.split('/').reverse().join('-'))
+          ? form.record_data
           : toStorageDate(form.record_data)
-  const numericAppId = appId.value && !isNaN(Number(appId.value)) ? Number(appId.value) : null
+  // fetchData/fetchByAppId 将上游 appId 写入 appIds；appId 只在 retestFlow 里被赋值。此处兜底两者
+  const rawAppId = appIds.value || appId.value || ''
+  const numericAppId = rawAppId && !isNaN(Number(rawAppId)) ? Number(rawAppId) : null
   try {
     const json = await insertRecord({
       URL: downloadUrl.value,
@@ -1066,8 +1289,11 @@ async function saveToMySQL() {
     if (json.success) {
       recordSubmitted.value = true
       isSubmit = true
+      emit('record-saved')
       await saveToHistory(finalRemark, finalRecordData)
       await loadHistory()
+      // 同步写一条测试历史（与 AutoMode 共用 Redis 0 号库，字段与 MySQL 条目一致）
+      recordToTestHistory(finalRemark, finalRecordData)
     } else {
       emit('error', json.resultMsg || '入库失败')
     }
@@ -1091,6 +1317,25 @@ async function saveToHistory(remark, recordData) {
     })
   } catch (e) {
     console.warn('保存历史失败:', e)
+  }
+}
+
+async function recordToTestHistory(remark, recordData) {
+  try {
+    await saveTestHistory({
+      URL: downloadUrl.value,
+      bundleId: bundleId.value,
+      ascribe: (attributions.value || []).join(';'),
+      event_number: newCurrentTargetNum.value,
+      exception_type: form.exception_type.trim(),
+      record_data: recordData || form.record_data,
+      recorder: form.recorder || localStorage.getItem('userName') || '',
+      remark: remark || '',
+      applyTime: applyTime.value || '',
+      ttlSeconds: testHistoryTtl.value
+    })
+  } catch (e) {
+    console.warn('写入测试历史失败:', e)
   }
 }
 
@@ -1163,12 +1408,16 @@ function cancelTimer() {
 onMounted(() => {
   timerMsg.value = '计时结束后内容会在这里显示'
   loadHistory()
-
+  preloadAllTemplateOptions()
 })
-onMounted(() => { preloadAllTemplateOptions() })
 onUnmounted(() => {
   cancelTimer()
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
+  if (statusCheckTimer) { clearTimeout(statusCheckTimer); statusCheckTimer = null }
+})
+onDeactivated(() => {
+  cancelTimer()
+  if (statusCheckTimer) { clearTimeout(statusCheckTimer); statusCheckTimer = null }
 })
 
 // ========== 数据治理 Tab 函数（不动） ==========
@@ -1392,8 +1641,8 @@ async function handleBatchImport() {
   margin: 0 auto;
   color: var(--text-primary);
   font-family: var(--font-sans);
-  --panel-muted: #f6f1e7;
-  --panel-hover: #f6f1e7;
+  --panel-muted: var(--surf-1);
+  --panel-hover: var(--surf-1);
 }
 .dev-mode *, .dev-mode *::before, .dev-mode *::after { box-sizing: border-box; }
 .dev-mode button, .dev-mode input, .dev-mode textarea, .dev-mode select { font: inherit; }
@@ -1438,7 +1687,7 @@ async function handleBatchImport() {
   padding: 6px 10px;
   color: var(--accent-strong);
   background: var(--accent-soft);
-  border: 1px solid #e2ddd4;
+  border: 1px solid var(--brd-light);
   border-radius: 999px;
   font-size: 10px;
   font-weight: 650;
@@ -1448,7 +1697,7 @@ async function handleBatchImport() {
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(201,106,69,0.1);
+  box-shadow: 0 0 0 3px var(--accent-glow);
 }
 .top-bar { margin-bottom: 14px; }
 .top-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
@@ -1458,10 +1707,10 @@ async function handleBatchImport() {
   align-items: center;
   gap: 18px;
   padding: 14px 16px;
-  background: rgba(255,255,255,0.78);
+  background: var(--surf-trans-m);
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255,255,255,0.9);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--inset-hi);
   backdrop-filter: blur(18px) saturate(125%);
   -webkit-backdrop-filter: blur(18px) saturate(125%);
 }
@@ -1508,7 +1757,7 @@ async function handleBatchImport() {
   min-height: 40px;
   padding: 9px 12px;
   color: var(--text-primary);
-  background: #fffdf6;
+  background: var(--surf-2);
   border: 1px solid var(--border-color);
   border-radius: 10px;
   outline: none;
@@ -1517,7 +1766,7 @@ async function handleBatchImport() {
   transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }
 .input-group input::placeholder { color: var(--text-tertiary); font-family: var(--font-sans); }
-.input-group input:focus { background: #fff; border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
+.input-group input:focus { background: var(--surf-white); border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
 .preview-url {
   margin: 11px 0 0;
   padding: 9px 11px;
@@ -1548,25 +1797,25 @@ async function handleBatchImport() {
   transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease, border-color 160ms ease;
 }
 .btn-refresh, .btn-save {
-  color: #fff;
+  color: var(--accent-text);
   background: var(--accent);
   border-color: var(--accent-strong);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 5px 14px rgba(201,106,69,0.14);
+  box-shadow: inset 0 1px 0 var(--inset-hi), 0 5px 14px rgba(201,106,69,0.14);
 }
 .btn-event {
   color: var(--accent-strong);
   background: var(--accent-soft);
-  border-color: #e6d3c2;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.7);
+  border-color: var(--brd-10);
+  box-shadow: inset 0 1px 0 var(--inset-hi);
 }
-.btn-timer { color: var(--accent-strong); background: #fff; border-color: var(--border-color); }
-.btn-timer-cancel, .btn-cancel { color: var(--text-secondary); background: #fff; border-color: var(--border-color); }
-.btn-frozen { margin-top: 10px; color: #276b83; background: var(--info-soft); border-color: #dbe4ea; }
+.btn-timer { color: var(--accent-strong); background: var(--surf-white); border-color: var(--border-color); }
+.btn-timer-cancel, .btn-cancel { color: var(--text-secondary); background: var(--surf-white); border-color: var(--border-color); }
+.btn-frozen { margin-top: 10px; color: var(--tx-info); background: var(--info-soft); border-color: var(--brd-4); }
 .btn-refresh:hover:not(:disabled), .btn-event:hover:not(:disabled), .btn-save:hover:not(:disabled),
 .btn-frozen:hover:not(:disabled), .btn-timer:hover:not(:disabled), .btn-timer-cancel:hover:not(:disabled),
 .btn-modal:hover:not(:disabled), .btn-grade:hover:not(:disabled) { transform: translateY(-1px); box-shadow: var(--shadow-md); }
 .btn-refresh:hover:not(:disabled), .btn-save:hover:not(:disabled) { background: var(--accent-strong); }
-.btn-event:hover:not(:disabled), .btn-timer:hover:not(:disabled) { background: #f1e3d5; border-color: #e0cbb4; }
+.btn-event:hover:not(:disabled), .btn-timer:hover:not(:disabled) { background: var(--surf-warm); border-color: var(--brd-warm); }
 .dev-mode button:disabled { opacity: 0.48; cursor: not-allowed; transform: none; box-shadow: none; }
 .duplicate-tip {
   display: flex;
@@ -1574,9 +1823,9 @@ async function handleBatchImport() {
   gap: 9px;
   margin-bottom: 12px;
   padding: 10px 12px;
-  color: #8c5c17;
+  color: var(--tx-warn);
   background: var(--warning-soft);
-  border: 1px solid #eddbb7;
+  border: 1px solid var(--brd-5);
   border-radius: 10px;
   font-size: 11px;
   line-height: 1.6;
@@ -1604,7 +1853,7 @@ async function handleBatchImport() {
   margin-bottom: 14px;
   padding: 13px;
   color: var(--text-secondary);
-  background: rgba(255,255,255,0.62);
+  background: var(--surf-trans-l);
   border: 1px solid var(--border-color);
   border-radius: 11px;
   font-size: 11px;
@@ -1612,7 +1861,7 @@ async function handleBatchImport() {
 .loading-spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid #ddd0bb;
+  border: 2px solid var(--brd-2);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: task-spin 700ms linear infinite;
@@ -1629,10 +1878,10 @@ async function handleBatchImport() {
   padding: 42px 22px;
   overflow: hidden;
   text-align: center;
-  background-color: rgba(255,255,255,0.66);
-  background-image: linear-gradient(rgba(201,106,69,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(201,106,69,0.025) 1px, transparent 1px);
+  background-color: var(--surf-trans-m);
+  background-image: linear-gradient(var(--accent-grid) 1px, transparent 1px), linear-gradient(90deg, var(--accent-grid) 1px, transparent 1px);
   background-size: 24px 24px;
-  border: 1px dashed #ddd0bb;
+  border: 1px dashed var(--brd-2);
   border-radius: var(--radius-lg);
 }
 .empty-icon {
@@ -1642,10 +1891,10 @@ async function handleBatchImport() {
   height: 62px;
   margin-bottom: 15px;
   color: var(--accent-strong);
-  background: rgba(248,233,223,0.86);
-  border: 1px solid #e6d3c2;
+  background: var(--surf-warm);
+  border: 1px solid var(--brd-10);
   border-radius: 18px;
-  box-shadow: inset 0 1px 0 #fff, 0 8px 22px rgba(201,106,69,0.07);
+  box-shadow: inset 0 1px 0 var(--inset-hi), 0 8px 22px rgba(201,106,69,0.07);
   font-family: var(--font-mono);
   font-size: 15px;
   font-weight: 750;
@@ -1676,10 +1925,10 @@ async function handleBatchImport() {
   max-width: 100%;
   height: auto;
   padding: 8px;
-  background: #fff;
-  border: 1px solid #e6ddcb;
+  background: var(--surf-white);
+  border: 1px solid var(--brd-3);
   border-radius: 12px;
-  box-shadow: 0 7px 22px rgba(70,55,35,0.06), inset 0 1px 0 #fff;
+  box-shadow: 0 7px 22px rgba(70,55,35,0.06), inset 0 1px 0 var(--inset-hi);
 }
 .app-status-row { display: flex; justify-content: center; margin-top: 12px; }
 .app-status-badge {
@@ -1695,19 +1944,19 @@ async function handleBatchImport() {
   font-weight: 700;
 }
 .app-status-badge::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-.app-status-badge.normal { color: #176e52; background: var(--success-soft); border-color: #d9e4d0; }
-.app-status-badge.frozen { color: #276b83; background: var(--info-soft); border-color: #dbe4ea; }
-.app-status-badge.unknown { color: #b04b45; background: var(--danger-soft); border-color: #f0d6cc; }
+.app-status-badge.normal { color: var(--tx-ok); background: var(--success-soft); border-color: var(--brd-7); }
+.app-status-badge.frozen { color: var(--tx-info); background: var(--info-soft); border-color: var(--brd-4); }
+.app-status-badge.unknown { color: var(--tx-danger); background: var(--danger-soft); border-color: var(--brd-8); }
 .side-info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: center; gap: 9px; min-width: 0; padding: 16px; }
 .info-card {
   min-width: 0;
   padding: 11px 12px;
-  background: #fffdf6;
+  background: var(--surf-2);
   border: 1px solid var(--border-color);
   border-radius: 11px;
   transition: border-color 160ms ease, background 160ms ease;
 }
-.info-card:hover { background: #fff; border-color: #ddd0bb; }
+.info-card:hover { background: var(--surf-white); border-color: var(--brd-2); }
 .info-card-label {
   margin-bottom: 5px;
   color: var(--text-tertiary);
@@ -1723,8 +1972,8 @@ async function handleBatchImport() {
 .version-card { margin-bottom: 14px; background: var(--bg-card); }
 .version-card .version-value { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 11px; }
 .version-card .ver-item { padding: 4px 8px; color: var(--text-secondary); background: var(--panel-muted); border: 1px solid var(--border-color); border-radius: 7px; font-family: var(--font-mono); }
-.version-card .ver-mismatch { padding: 4px 8px; color: #b04b45; background: var(--danger-soft); border: 1px solid #f0d6cc; border-radius: 7px; font-weight: 700; }
-.btn-stop-delivery { min-height: 32px; margin-top: 9px; padding: 6px 12px; color: #b04b45; background: var(--danger-soft); border: 1px solid #f0d6cc; border-radius: 8px; font-size: 10px; font-weight: 650; cursor: pointer; }
+.version-card .ver-mismatch { padding: 4px 8px; color: var(--tx-danger); background: var(--danger-soft); border: 1px solid var(--brd-8); border-radius: 7px; font-weight: 700; }
+.btn-stop-delivery { min-height: 32px; margin-top: 9px; padding: 6px 12px; color: var(--tx-danger); background: var(--danger-soft); border: 1px solid var(--brd-8); border-radius: 8px; font-size: 10px; font-weight: 650; cursor: pointer; }
 .stop-delivery-msg { margin-top: 7px; color: var(--success); font-size: 10px; font-weight: 600; }
 .timer-panel {
   display: grid;
@@ -1747,7 +1996,7 @@ async function handleBatchImport() {
   padding: 7px 8px;
   color: var(--text-primary);
   text-align: center;
-  background: #fffdf6;
+  background: var(--surf-2);
   border: 1px solid var(--border-color);
   border-radius: 9px;
   outline: none;
@@ -1758,14 +2007,14 @@ async function handleBatchImport() {
 .timer-status { margin-top: 8px; color: var(--accent-strong); font-size: 10px; line-height: 1.6; }
 .timer-divider { width: 1px; background: var(--border-color); }
 .timer-right { min-width: 0; }
-.event-result { padding: 12px 13px; background: var(--success-soft); border: 1px solid #d9e4d0; border-radius: 11px; font-size: 11px; line-height: 1.7; }
-.event-result.no-event { text-align: left; background: #fffdf6; border-color: var(--border-color); }
+.event-result { padding: 12px 13px; background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 11px; font-size: 11px; line-height: 1.7; }
+.event-result.no-event { text-align: left; background: var(--surf-2); border-color: var(--border-color); }
 .event-result.no-event .event-label { font-size: 11px; }
 .event-result.no-event .event-value { font-size: 18px; font-weight: 700; }
 .event-label, .frozen-label { margin-bottom: 3px; color: var(--text-tertiary); font-family: var(--font-mono); font-size: 8px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; }
 .event-value { color: var(--text-primary); font-size: 12px; font-weight: 650; }
 .event-value.highlight { color: var(--accent-strong); font-family: var(--font-mono); font-size: 22px; line-height: 1.3; }
-.event-compare { margin-top: 8px; padding: 7px 9px; color: var(--text-secondary); background: rgba(255,255,255,0.72); border: 1px solid #e6ddcb; border-radius: 8px; font-size: 10px; }
+.event-compare { margin-top: 8px; padding: 7px 9px; color: var(--text-secondary); background: var(--surf-trans-m); border: 1px solid var(--brd-3); border-radius: 8px; font-size: 10px; }
 .event-compare .diff { color: var(--accent-strong); font-family: var(--font-mono); font-weight: 700; }
 .attribution-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .attr-tag { display: inline-flex; align-items: center; min-height: 22px; padding: 3px 8px; color: #ffffff; background: #2f6b46; border: 1px solid #2f6b46; border-radius: 6px; font-family: var(--font-mono); font-size: 9px; font-weight: 700; }
@@ -1773,26 +2022,26 @@ async function handleBatchImport() {
 .attr-tag.adjust { color: #ffffff; background: #b5651d; border-color: #b5651d; }
 .attr-tag.singular { color: #ffffff; background: #3a6ea5; border-color: #3a6ea5; }
 .attr-tag.tenjin { color: #ffffff; background: #6b4fa6; border-color: #6b4fa6; }
-.no-attribution { display: inline-block; margin-top: 8px; padding: 5px 8px; color: #8c5c17; background: var(--warning-soft); border: 1px solid #eddbb7; border-radius: 7px; font-size: 10px; font-weight: 650; }
-.event-placeholder { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 70px; padding: 12px; color: var(--text-tertiary); background: var(--panel-muted); border: 1px dashed #ddd0bb; border-radius: 10px; font-size: 10px; }
-.event-placeholder-icon { position: relative; width: 15px; height: 15px; border: 1.5px solid #a99f8c; border-radius: 50%; }
-.event-placeholder-icon::after { content: ''; position: absolute; right: -4px; bottom: -3px; width: 6px; height: 1.5px; background: #a99f8c; transform: rotate(45deg); border-radius: 2px; }
+.no-attribution { display: inline-block; margin-top: 8px; padding: 5px 8px; color: var(--tx-warn); background: var(--warning-soft); border: 1px solid var(--brd-5); border-radius: 7px; font-size: 10px; font-weight: 650; }
+.event-placeholder { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 70px; padding: 12px; color: var(--text-tertiary); background: var(--panel-muted); border: 1px dashed var(--brd-2); border-radius: 10px; font-size: 10px; }
+.event-placeholder-icon { position: relative; width: 15px; height: 15px; border: 1.5px solid var(--tx-5); border-radius: 50%; }
+.event-placeholder-icon::after { content: ''; position: absolute; right: -4px; bottom: -3px; width: 6px; height: 1.5px; background: var(--tx-5); transform: rotate(45deg); border-radius: 2px; }
 .frozen-reason-box { display: grid; gap: 7px; margin-top: 9px; }
 .frozen-reason-input, .frozen-reason-select {
   width: 100%;
   min-height: 36px;
   padding: 8px 10px;
   color: var(--text-primary);
-  background: #fff;
+  background: var(--surf-white);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   outline: none;
   font-size: 10px;
 }
 .frozen-reason-input:focus, .frozen-reason-select:focus { border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
-.frozen-reason-select:disabled { color: var(--text-tertiary); background: #f3eee4; cursor: not-allowed; }
-.frozen-remark-tip { margin-top: 8px; color: #8c5c17; font-size: 10px; line-height: 1.6; }
-.frozen-result { margin-top: 9px; padding: 9px 11px; color: #276b83; background: var(--info-soft); border: 1px solid #dbe4ea; border-radius: 9px; }
+.frozen-reason-select:disabled { color: var(--text-tertiary); background: var(--surf-beige); cursor: not-allowed; }
+.frozen-remark-tip { margin-top: 8px; color: var(--tx-warn); font-size: 10px; line-height: 1.6; }
+.frozen-result { margin-top: 9px; padding: 9px 11px; color: var(--tx-info); background: var(--info-soft); border: 1px solid var(--brd-4); border-radius: 9px; }
 .frozen-value { font-size: 10px; line-height: 1.6; }
 .retest-frozen-tip { margin-top: 8px; color: var(--text-tertiary); font-size: 10px; line-height: 1.6; }
 .form-section {
@@ -1813,7 +2062,7 @@ async function handleBatchImport() {
   min-height: 38px;
   padding: 8px 11px;
   color: var(--text-primary);
-  background: #fffdf6;
+  background: var(--surf-2);
   border: 1px solid var(--border-color);
   border-radius: 9px;
   outline: none;
@@ -1821,20 +2070,20 @@ async function handleBatchImport() {
   transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }
 .form-group textarea { min-height: 76px; resize: vertical; line-height: 1.7; }
-.form-group input:focus, .form-group select:focus, .form-group textarea:focus { background: #fff; border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
-.form-group input:disabled { color: var(--text-secondary); background: #f3eee4; cursor: not-allowed; }
+.form-group input:focus, .form-group select:focus, .form-group textarea:focus { background: var(--surf-white); border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
+.form-group input:disabled { color: var(--text-secondary); background: var(--surf-beige); cursor: not-allowed; }
 .form-group br { display: none; }
 .form-group textarea + select, .form-group br + select { margin-top: 8px; }
 .date-source-toggle { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
-.date-source-btn { min-height: 28px; padding: 4px 9px; color: var(--text-secondary); background: #fff; border: 1px solid var(--border-color); border-radius: 7px; font-size: 9px; font-weight: 600; cursor: pointer; }
-.date-source-btn.active { color: var(--accent-strong); background: var(--accent-soft); border-color: #e6d3c2; }
+.date-source-btn { min-height: 28px; padding: 4px 9px; color: var(--text-secondary); background: var(--surf-white); border: 1px solid var(--border-color); border-radius: 7px; font-size: 9px; font-weight: 600; cursor: pointer; }
+.date-source-btn.active { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--brd-10); }
 .date-readonly { font-family: var(--font-mono); }
-.retest-date { color: var(--accent-strong) !important; background: var(--accent-soft) !important; border-color: #e6d6c0 !important; }
+.retest-date { color: var(--accent-strong) !important; background: var(--accent-soft) !important; border-color: var(--brd-13) !important; }
 .form-btn-row { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 4px; }
-.save-success-tag { display: inline-flex; align-items: center; min-height: 30px; padding: 5px 10px; color: #176e52; background: var(--success-soft); border: 1px solid #d9e4d0; border-radius: 8px; font-size: 10px; font-weight: 650; }
-.save-success { margin-top: 10px; padding: 9px 11px; color: #176e52; background: var(--success-soft); border: 1px solid #d9e4d0; border-radius: 9px; font-size: 11px; }
-.auto-normal-tag { display: inline-flex; padding: 7px 12px; color: #176e52; background: var(--success-soft); border: 1px solid #d9e4d0; border-radius: 8px; font-size: 11px; font-weight: 650; }
-.graded-warning { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 13px; padding: 9px 11px; color: #8c5c17; background: var(--warning-soft); border: 1px solid #eddbb7; border-radius: 9px; font-size: 10px; line-height: 1.7; }
+.save-success-tag { display: inline-flex; align-items: center; min-height: 30px; padding: 5px 10px; color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 8px; font-size: 10px; font-weight: 650; }
+.save-success { margin-top: 10px; padding: 9px 11px; color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 9px; font-size: 11px; }
+.auto-normal-tag { display: inline-flex; padding: 7px 12px; color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 8px; font-size: 11px; font-weight: 650; }
+.graded-warning { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 13px; padding: 9px 11px; color: var(--tx-warn); background: var(--warning-soft); border: 1px solid var(--brd-5); border-radius: 9px; font-size: 10px; line-height: 1.7; }
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -1856,10 +2105,10 @@ async function handleBatchImport() {
   overflow-y: auto;
   color: var(--text-primary);
   text-align: left;
-  background: linear-gradient(145deg, rgba(255,255,255,0.96), rgba(250,246,238,0.9));
-  border: 1px solid rgba(255,255,255,0.82);
+  background: var(--card-grad);
+  border: 1px solid var(--brd-white);
   border-radius: 20px;
-  box-shadow: inset 0 1px 0 #fff, var(--shadow-lg);
+  box-shadow: inset 0 1px 0 var(--inset-hi), var(--shadow-lg);
   backdrop-filter: blur(26px) saturate(140%);
   -webkit-backdrop-filter: blur(26px) saturate(140%);
 }
@@ -1867,11 +2116,11 @@ async function handleBatchImport() {
 .modal-title { margin-bottom: 8px; color: var(--text-primary); font-size: 17px; line-height: 1.5; font-weight: 750; }
 .modal-desc { margin-bottom: 18px; color: var(--text-secondary); font-size: 11px; line-height: 1.8; }
 .modal-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.btn-modal.btn-retest { color: #fff; background: var(--accent); border-color: var(--accent-strong); }
-.btn-modal.btn-cancel { color: var(--text-secondary); background: rgba(255,255,255,0.72); border-color: var(--border-color); }
+.btn-modal.btn-retest { color: var(--accent-text); background: var(--accent); border-color: var(--accent-strong); }
+.btn-modal.btn-cancel { color: var(--text-secondary); background: var(--surf-trans-m); border-color: var(--border-color); }
 .feedback { padding: 9px 11px; border-radius: 8px; font-size: 10px; line-height: 1.6; }
-.feedback-ok { color: #176e52; background: var(--success-soft); border: 1px solid #d9e4d0; }
-.feedback-err { color: #b04b45; background: var(--danger-soft); border: 1px solid #f0d6cc; }
+.feedback-ok { color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); }
+.feedback-err { color: var(--tx-danger); background: var(--danger-soft); border: 1px solid var(--brd-8); }
 @media (max-width: 700px) {
   .workspace-heading { align-items: flex-start; }
   .combined-action-bar { grid-template-columns: 1fr; gap: 12px; }
@@ -1917,13 +2166,13 @@ async function handleBatchImport() {
 .dev-title { margin: 0; color: var(--text-primary); font-size: 20px; line-height: 1.4; font-weight: 750; letter-spacing: -0.35px; }
 .dev-subtitle { margin: 5px 0 0; color: var(--text-secondary); font-size: 11px; line-height: 1.7; }
 .dev-top-bar { display: flex; justify-content: flex-end; margin: 0; }
-.dev-guide-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 7px 13px; color: var(--accent-strong); background: rgba(255,255,255,0.7); border: 1px solid #dcd7cf; border-radius: 10px; box-shadow: inset 0 1px 0 #fff, var(--shadow-sm); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); font-size: 10px; font-weight: 650; cursor: pointer; transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease; }
-.dev-guide-btn::before { content: '?'; display: grid; place-items: center; width: 16px; height: 16px; color: #fff; background: var(--accent); border-radius: 50%; font-family: var(--font-mono); font-size: 9px; }
-.dev-guide-btn:hover { transform: translateY(-1px); background: #fff; box-shadow: var(--shadow-md); }
-.dev-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-bottom: 18px; padding: 4px; background: #f3ede0; border: 1px solid var(--border-color); border-radius: 12px; }
+.dev-guide-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 7px 13px; color: var(--accent-strong); background: var(--surf-trans-m); border: 1px solid var(--brd-light); border-radius: 10px; box-shadow: inset 0 1px 0 var(--inset-hi), var(--shadow-sm); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); font-size: 10px; font-weight: 650; cursor: pointer; transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease; }
+.dev-guide-btn::before { content: '?'; display: grid; place-items: center; width: 16px; height: 16px; color: var(--accent-text); background: var(--accent); border-radius: 50%; font-family: var(--font-mono); font-size: 9px; }
+.dev-guide-btn:hover { transform: translateY(-1px); background: var(--surf-white); box-shadow: var(--shadow-md); }
+.dev-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-bottom: 18px; padding: 4px; background: var(--surf-beige); border: 1px solid var(--border-color); border-radius: 12px; }
 .dev-tab { min-height: 38px; padding: 8px 12px; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: 9px; font-size: 11px; font-weight: 650; cursor: pointer; transition: color 160ms ease, background 160ms ease, box-shadow 160ms ease; }
-.dev-tab.active { color: var(--accent-strong); background: rgba(255,255,255,0.94); border-color: rgba(255,255,255,0.9); box-shadow: 0 2px 8px rgba(70,55,35,0.06), inset 0 1px 0 #fff; }
-.dev-tab:not(.active):hover { color: var(--text-primary); background: rgba(255,255,255,0.45); }
+.dev-tab.active { color: var(--accent-strong); background: var(--surf-trans-h); border-color: var(--brd-white); box-shadow: 0 2px 8px rgba(70,55,35,0.06), inset 0 1px 0 var(--inset-hi); }
+.dev-tab:not(.active):hover { color: var(--text-primary); background: var(--surf-trans-l); }
 .test-tab, .gov-section { animation: dev-enter 240ms ease both; }
 @keyframes dev-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 .test-tab > .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
@@ -1943,85 +2192,117 @@ async function handleBatchImport() {
 .attr-panel-title { color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; font-weight: 750; letter-spacing: 0.4px; }
 .attr-count { margin-left: auto; color: var(--text-tertiary); font-family: var(--font-mono); font-size: 9px; }
 .attr-input-row { display: flex; gap: 7px; margin-bottom: 10px; }
-.attr-input-row input { flex: 1; min-width: 0; min-height: 36px; padding: 8px 10px; color: var(--text-primary); background: #fffdf6; border: 1px solid var(--border-color); border-radius: 8px; outline: none; font-family: var(--font-mono); font-size: 10px; }
-.attr-input-row input:focus { background: #fff; border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
-.btn-attr-query { min-width: 54px; min-height: 36px; padding: 7px 11px; color: var(--accent-strong); background: var(--accent-soft); border: 1px solid #e6d3c2; border-radius: 8px; font-size: 10px; font-weight: 650; cursor: pointer; }
-.btn-attr-query:hover:not(:disabled) { background: #f1e3d5; border-color: #e0cbb4; }
+.attr-input-row input { flex: 1; min-width: 0; min-height: 36px; padding: 8px 10px; color: var(--text-primary); background: var(--surf-2); border: 1px solid var(--border-color); border-radius: 8px; outline: none; font-family: var(--font-mono); font-size: 10px; }
+.attr-input-row input:focus { background: var(--surf-white); border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
+.btn-attr-query { min-width: 54px; min-height: 36px; padding: 7px 11px; color: var(--accent-strong); background: var(--accent-soft); border: 1px solid var(--brd-10); border-radius: 8px; font-size: 10px; font-weight: 650; cursor: pointer; }
+.btn-attr-query:hover:not(:disabled) { background: var(--surf-warm); border-color: var(--brd-warm); }
 .attr-results { max-height: 280px; padding-right: 3px; overflow-y: auto; overscroll-behavior: contain; }
 .attr-record { margin-bottom: 7px; padding: 9px 10px; background: var(--panel-muted); border: 1px solid var(--border-color); border-radius: 9px; }
 .attr-record:last-child { margin-bottom: 0; }
-.attr-field { display: grid; grid-template-columns: minmax(86px, 0.35fr) minmax(0, 1fr); gap: 9px; padding: 4px 0; border-bottom: 1px solid #e6ddcb; font-size: 9px; line-height: 1.65; }
+.attr-field { display: grid; grid-template-columns: minmax(86px, 0.35fr) minmax(0, 1fr); gap: 9px; padding: 4px 0; border-bottom: 1px solid var(--brd-3); font-size: 9px; line-height: 1.65; }
 .attr-field:last-child { border-bottom: 0; }
 .attr-field-key { color: var(--text-tertiary); font-family: var(--font-mono); font-weight: 650; overflow-wrap: anywhere; }
 .attr-field-val { color: var(--text-primary); font-family: var(--font-mono); overflow-wrap: anywhere; }
-.attr-empty { padding: 18px; color: var(--text-tertiary); text-align: center; background: var(--panel-muted); border: 1px dashed #ddd0bb; border-radius: 9px; font-size: 10px; }
+.attr-empty { padding: 18px; color: var(--text-tertiary); text-align: center; background: var(--panel-muted); border: 1px dashed var(--brd-2); border-radius: 9px; font-size: 10px; }
+.attr-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.attr-section-head .section-title { margin: 0; }
+.btn-attr-summary { display: inline-flex; align-items: center; min-height: 32px; padding: 6px 14px; color: var(--accent-text); background: var(--accent); border: 1px solid var(--accent-strong); border-radius: 9px; font-size: 11px; font-weight: 700; cursor: pointer; transition: filter 160ms ease, opacity 160ms ease; }
+.btn-attr-summary:hover:not(:disabled) { filter: brightness(1.06); }
+.btn-attr-summary:disabled { opacity: .5; cursor: not-allowed; }
+.attr-summary { margin-top: 16px; padding: 15px 16px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.attr-summary-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.attr-summary-title { color: var(--text-primary); font-size: 13px; font-weight: 750; }
+.attr-summary-meta { flex: 1; color: var(--text-tertiary); font-family: var(--font-mono); font-size: 10px; overflow-wrap: anywhere; }
+.attr-summary-close { padding: 5px 12px; color: var(--text-secondary); background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 8px; font-size: 10px; font-weight: 650; cursor: pointer; }
+.attr-summary-loading { padding: 20px; color: var(--text-tertiary); text-align: center; font-size: 11px; }
+.attr-summary-body { display: grid; gap: 12px; }
+.summary-ops { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 12px; border-bottom: 1px dashed var(--border-color); }
+.op-chip { display: inline-flex; align-items: center; min-height: 26px; padding: 4px 10px; color: var(--text-tertiary); background: var(--panel-muted); border: 1px solid var(--border-color); border-radius: 999px; font-size: 10px; font-weight: 650; }
+.op-chip.on { color: var(--tx-ok); background: var(--success-soft); border-color: var(--brd-7); }
+.summary-platform { padding: 12px 13px; background: var(--panel-muted); border: 1px solid var(--border-color); border-left: 3px solid var(--border-color); border-radius: 11px; }
+.summary-platform.appflyer { border-left-color: #2e9e5b; }
+.summary-platform.adjust { border-left-color: #e07a2f; }
+.summary-platform.singular { border-left-color: #6aa9d8; }
+.summary-platform.tenjin { border-left-color: #8b5cf6; }
+.summary-platform-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.summary-platform-name { color: var(--text-primary); font-family: var(--font-mono); font-size: 12px; font-weight: 800; }
+.summary-platform-count { padding: 2px 9px; color: var(--text-secondary); background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 7px; font-size: 10px; font-weight: 700; }
+.summary-platform-count.zero { color: var(--text-tertiary); }
+.summary-toggle-btn { margin-left: auto; padding: 4px 11px; color: var(--accent-text); background: var(--accent-soft, var(--surf-trans-m)); border: 1px solid var(--border-color); border-radius: 7px; font-size: 10px; font-weight: 650; cursor: pointer; }
+.summary-empty { padding: 14px; color: var(--text-tertiary); text-align: center; font-size: 10px; }
+.summary-table-wrap { overflow-x: auto; }
+.summary-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+.summary-table th { padding: 7px 9px; text-align: left; color: var(--text-secondary); background: var(--surf-trans-m); border: 1px solid var(--border-color); font-weight: 700; white-space: nowrap; }
+.summary-table td { padding: 7px 9px; color: var(--text-primary); border: 1px solid var(--border-color); overflow-wrap: anywhere; max-width: 220px; }
+.summary-table tbody tr:nth-child(even) { background: rgba(128,128,128,0.04); }
+.summary-raw { max-height: 280px; margin: 10px 0 0; padding: 11px 12px; overflow: auto; color: #ddd0bb; background: #1e1b16; border: 1px solid var(--border-color); border-radius: 9px; font-family: var(--font-mono); font-size: 10px; line-height: 1.6; white-space: pre; }
 .history-section { margin-top: 22px; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
 .history-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 15px 17px; }
 .history-header .section-title { margin: 0; }
 .history-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .redis-status { display: inline-flex; align-items: center; min-height: 26px; padding: 4px 8px; border: 1px solid; border-radius: 7px; font-size: 9px; font-weight: 650; }
-.redis-status.ok { color: #176e52; background: var(--success-soft); border-color: #d9e4d0; }
-.redis-status.warn { color: #8c5c17; background: var(--warning-soft); border-color: #eddbb7; }
-.btn-history-action { min-height: 30px; padding: 5px 10px; color: var(--text-secondary); background: #fff; border: 1px solid var(--border-color); border-radius: 8px; font-size: 9px; font-weight: 650; cursor: pointer; }
-.btn-history-action:hover:not(:disabled) { color: var(--accent-strong); background: var(--accent-soft); border-color: #e6d3c2; }
-.btn-history-action.btn-danger:hover:not(:disabled) { color: #b04b45; background: var(--danger-soft); border-color: #f0d6cc; }
+.redis-status.ok { color: var(--tx-ok); background: var(--success-soft); border-color: var(--brd-7); }
+.redis-status.warn { color: var(--tx-warn); background: var(--warning-soft); border-color: var(--brd-5); }
+.btn-history-action { min-height: 30px; padding: 5px 10px; color: var(--text-secondary); background: var(--surf-white); border: 1px solid var(--border-color); border-radius: 8px; font-size: 9px; font-weight: 650; cursor: pointer; }
+.btn-history-action:hover:not(:disabled) { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--brd-10); }
+.btn-history-action.btn-danger:hover:not(:disabled) { color: var(--tx-danger); background: var(--danger-soft); border-color: var(--brd-8); }
 .history-empty { padding: 38px 20px; color: var(--text-tertiary); text-align: center; border-top: 1px solid var(--border-color); font-size: 11px; }
 .history-table-wrapper, .gov-tbl-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid var(--border-color); border-radius: 10px; }
 .history-table-wrapper { border: 0; border-top: 1px solid var(--border-color); border-radius: 0; }
 .history-table, .gov-data-tbl { width: 100%; min-width: 880px; border-collapse: collapse; color: var(--text-primary); text-align: left; font-size: 10px; }
-.history-table th, .gov-data-tbl th { padding: 10px 12px; color: var(--text-secondary); background: #f6f1e7; border-bottom: 1px solid var(--border-color); font-family: var(--font-mono); font-size: 8px; font-weight: 700; letter-spacing: 0.45px; white-space: nowrap; }
-.history-table td, .gov-data-tbl td { max-width: 190px; padding: 10px 12px; overflow: hidden; color: var(--text-primary); border-bottom: 1px solid #e6ddcb; text-overflow: ellipsis; white-space: nowrap; }
+.history-table th, .gov-data-tbl th { padding: 10px 12px; color: var(--text-secondary); background: var(--surf-1); border-bottom: 1px solid var(--border-color); font-family: var(--font-mono); font-size: 8px; font-weight: 700; letter-spacing: 0.45px; white-space: nowrap; }
+.history-table td, .gov-data-tbl td { max-width: 190px; padding: 10px 12px; overflow: hidden; color: var(--text-primary); border-bottom: 1px solid var(--brd-3); text-overflow: ellipsis; white-space: nowrap; }
 .history-table tbody tr:last-child td, .gov-data-tbl tbody tr:last-child td { border-bottom: 0; }
-.history-table tbody tr:hover td, .gov-data-tbl tbody tr:hover td { background: #faf6ee; }
+.history-table tbody tr:hover td, .gov-data-tbl tbody tr:hover td { background: var(--surf-3); }
 .cell-mono, .gov-mono { font-family: var(--font-mono); font-size: 9px; }
 .cell-remark { max-width: 150px; }
 .attr-tag-inline { color: var(--accent-strong); font-family: var(--font-mono); font-size: 9px; font-weight: 650; }
-.btn-del-row { min-height: 26px; padding: 3px 7px; color: #b04b45; background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 9px; font-weight: 650; cursor: pointer; }
-.btn-del-row:hover { background: var(--danger-soft); border-color: #f0d6cc; }
-.drop-pwd-input { width: 100%; min-height: 40px; margin: 3px 0 15px; padding: 9px 11px; color: var(--text-primary); background: rgba(255,255,255,0.78); border: 1px solid var(--border-color); border-radius: 9px; outline: none; font-size: 11px; }
+.btn-del-row { min-height: 26px; padding: 3px 7px; color: var(--tx-danger); background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 9px; font-weight: 650; cursor: pointer; }
+.btn-del-row:hover { background: var(--danger-soft); border-color: var(--brd-8); }
+.drop-pwd-input { width: 100%; min-height: 40px; margin: 3px 0 15px; padding: 9px 11px; color: var(--text-primary); background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 9px; outline: none; font-size: 11px; }
 .drop-pwd-input:focus { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(213,82,82,0.1); }
-.drop-pwd-error { margin: -5px 0 13px; color: #b04b45; font-size: 10px; font-weight: 600; }
+.drop-pwd-error { margin: -5px 0 13px; color: var(--tx-danger); font-size: 10px; font-weight: 600; }
 .gov-section { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .gov-card { min-width: 0; margin: 0; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
 .gov-card:first-child, .gov-card:nth-child(3), .gov-card:nth-child(4), .gov-card:nth-child(5) { grid-column: 1 / -1; }
 .gov-card:nth-child(2) { grid-column: 1 / -1; }
-.gov-card-hd { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; min-height: 56px; padding: 12px 15px; background: #fffdf6; border-bottom: 1px solid var(--border-color); }
+.gov-card-hd { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; min-height: 56px; padding: 12px 15px; background: var(--surf-2); border-bottom: 1px solid var(--border-color); }
 .gov-card-hd-left { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .gov-card-hd h3 { margin: 0; color: var(--text-primary); font-size: 12px; line-height: 1.6; font-weight: 700; overflow-wrap: anywhere; }
-.gov-icon { position: relative; display: inline-grid; place-items: center; flex: none; width: 27px; height: 27px; color: var(--accent); background: var(--accent-soft); border: 1px solid #e6ddcb; border-radius: 8px; font-size: 0; }
-.gov-icon::before { content: ''; width: 10px; height: 10px; border: 1.5px solid currentColor; border-radius: 2px; box-shadow: inset 0 2px 0 rgba(201,106,69,0.12); }
-.gov-badge { display: inline-flex; align-items: center; min-height: 22px; padding: 3px 8px; color: var(--accent-strong); background: var(--accent-soft); border: 1px solid #e4e0d8; border-radius: 999px; font-family: var(--font-mono); font-size: 8px; font-weight: 650; }
+.gov-icon { position: relative; display: inline-grid; place-items: center; flex: none; width: 27px; height: 27px; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--brd-3); border-radius: 8px; font-size: 0; }
+.gov-icon::before { content: ''; width: 10px; height: 10px; border: 1.5px solid currentColor; border-radius: 2px; box-shadow: inset 0 2px 0 var(--accent-glow); }
+.gov-badge { display: inline-flex; align-items: center; min-height: 22px; padding: 3px 8px; color: var(--accent-strong); background: var(--accent-soft); border: 1px solid var(--brd-light); border-radius: 999px; font-family: var(--font-mono); font-size: 8px; font-weight: 650; }
 .gov-card-bd { min-width: 0; padding: 15px; }
 .gov-loading, .gov-empty { padding: 26px 16px; color: var(--text-tertiary); text-align: center; font-size: 10px; }
 .gov-tbl-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
-.gov-tbl-item { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 40px; padding: 8px 10px; color: var(--text-secondary); background: #fffdf6; border: 1px solid var(--border-color); border-radius: 9px; font-size: 10px; cursor: pointer; transition: border-color 160ms ease, background 160ms ease; }
-.gov-tbl-item:hover { color: var(--text-primary); background: var(--panel-hover); border-color: #d3cdc3; }
+.gov-tbl-item { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 40px; padding: 8px 10px; color: var(--text-secondary); background: var(--surf-2); border: 1px solid var(--border-color); border-radius: 9px; font-size: 10px; cursor: pointer; transition: border-color 160ms ease, background 160ms ease; }
+.gov-tbl-item:hover { color: var(--text-primary); background: var(--panel-hover); border-color: var(--brd-light); }
 .gov-tbl-item.gov-tbl-active { color: var(--accent-strong); background: var(--accent-soft); border-color: #c9c1b2; font-weight: 650; }
 .gov-tbl-icon { flex: none; width: 11px; height: 13px; border: 1.5px solid currentColor; border-radius: 2px; opacity: 0.62; }
 .gov-tbl-name { flex: 1; min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .gov-btn-icon-del { flex: none; min-height: 25px; padding: 3px 6px; color: var(--text-tertiary); background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 8px; cursor: pointer; }
-.gov-btn-icon-del:hover { color: #b04b45; background: var(--danger-soft); border-color: #f0d6cc; }
+.gov-btn-icon-del:hover { color: var(--tx-danger); background: var(--danger-soft); border-color: var(--brd-8); }
 .gov-field { min-width: 0; margin-bottom: 13px; }
 .gov-field label, .gov-import-label { display: block; margin-bottom: 5px; color: var(--text-secondary); font-size: 9px; font-weight: 650; }
-.gov-input, .gov-textarea { width: 100%; min-height: 38px; padding: 8px 11px; color: var(--text-primary); background: #fffdf6; border: 1px solid var(--border-color); border-radius: 9px; outline: none; font-size: 11px; transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease; }
+.gov-input, .gov-textarea { width: 100%; min-height: 38px; padding: 8px 11px; color: var(--text-primary); background: var(--surf-2); border: 1px solid var(--border-color); border-radius: 9px; outline: none; font-size: 11px; transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease; }
 .gov-textarea { min-height: 96px; resize: vertical; font-family: var(--font-mono); font-size: 10px; line-height: 1.75; }
-.gov-input:focus, .gov-textarea:focus { background: #fff; border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
+.gov-input:focus, .gov-textarea:focus { background: var(--surf-white); border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
 .gov-sql-ta { min-height: 132px; }
 .gov-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .gov-btn-primary, .gov-btn-ghost { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 7px 13px; border: 1px solid; border-radius: 9px; font-size: 10px; line-height: 1.4; font-weight: 650; cursor: pointer; transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease; }
-.gov-btn-primary { color: #fff; background: var(--accent); border-color: var(--accent-strong); box-shadow: inset 0 1px 0 rgba(255,255,255,0.2); }
-.gov-btn-ghost { color: var(--text-secondary); background: #fff; border-color: var(--border-color); }
+.gov-btn-primary { color: var(--accent-text); background: var(--accent); border-color: var(--accent-strong); box-shadow: inset 0 1px 0 var(--inset-hi); }
+.gov-btn-ghost { color: var(--text-secondary); background: var(--surf-white); border-color: var(--border-color); }
 .gov-btn-primary:hover:not(:disabled), .gov-btn-ghost:hover:not(:disabled) { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
 .gov-btn-primary:hover:not(:disabled) { background: var(--accent-strong); }
-.gov-btn-ghost:hover:not(:disabled) { color: var(--accent-strong); background: var(--accent-soft); border-color: #e6d3c2; }
+.gov-btn-ghost:hover:not(:disabled) { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--brd-10); }
 .gov-btn-sm { min-height: 34px; padding: 6px 12px; }
-.gov-btn-danger { color: #b04b45; background: var(--danger-soft); border-color: #f0d6cc; }
+.gov-btn-danger { color: var(--tx-danger); background: var(--danger-soft); border-color: var(--brd-8); }
 .gov-btn-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
 .gov-btn-import { width: 100%; margin-top: 13px; }
 .gov-fb, .gov-fb-sm { margin-top: 9px; padding: 8px 10px; border: 1px solid; border-radius: 8px; font-size: 10px; line-height: 1.65; }
 .gov-fb-sm { padding: 6px 9px; font-size: 9px; }
-.gov-fb-ok { color: #176e52; background: var(--success-soft); border-color: #d9e4d0; }
-.gov-fb-err { color: #b04b45; background: var(--danger-soft); border-color: #f0d6cc; }
+.gov-fb-ok { color: var(--tx-ok); background: var(--success-soft); border-color: var(--brd-7); }
+.gov-fb-err { color: var(--tx-danger); background: var(--danger-soft); border-color: var(--brd-8); }
 .gov-data-tbl { min-width: 780px; }
 .gov-sql-tbl { min-width: 640px; }
 .gov-sub { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color); }
@@ -2029,20 +2310,20 @@ async function handleBatchImport() {
 .gov-inline-row { display: flex; align-items: center; gap: 8px; }
 .gov-input-flex { flex: 1; min-width: 0; }
 .gov-sql-result { margin-top: 15px; }
-.gov-sql-result-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 11px; color: var(--text-primary); background: #f6f1e7; border: 1px solid var(--border-color); border-radius: 10px 10px 0 0; font-size: 10px; font-weight: 700; }
+.gov-sql-result-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 11px; color: var(--text-primary); background: var(--surf-1); border: 1px solid var(--border-color); border-radius: 10px 10px 0 0; font-size: 10px; font-weight: 700; }
 .gov-sql-rows { color: var(--accent-strong); font-family: var(--font-mono); font-size: 9px; }
 .gov-sql-result .gov-tbl-wrap { border-top: 0; border-radius: 0 0 10px 10px; }
 .gov-import-section { margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--border-color); }
 .gov-cb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; }
-.gov-cb-item { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 7px 9px; color: var(--text-secondary); background: #fffdf6; border: 1px solid var(--border-color); border-radius: 8px; font-size: 10px; cursor: pointer; }
+.gov-cb-item { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 7px 9px; color: var(--text-secondary); background: var(--surf-2); border: 1px solid var(--border-color); border-radius: 8px; font-size: 10px; cursor: pointer; }
 .gov-cb-item:hover { background: var(--panel-hover); }
 .gov-cb-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gov-cb-item input[type='checkbox'] { width: 14px; height: 14px; flex: none; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .gov-import-details { display: grid; gap: 5px; margin-top: 12px; }
 .gov-import-detail { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border: 1px solid; border-radius: 8px; font-size: 10px; line-height: 1.6; }
-.gov-detail-success { color: #176e52; background: var(--success-soft); border-color: #d9e4d0; }
-.gov-detail-error { color: #b04b45; background: var(--danger-soft); border-color: #f0d6cc; }
-.gov-detail-skipped { color: #8c5c17; background: var(--warning-soft); border-color: #eddbb7; }
+.gov-detail-success { color: var(--tx-ok); background: var(--success-soft); border-color: var(--brd-7); }
+.gov-detail-error { color: var(--tx-danger); background: var(--danger-soft); border-color: var(--brd-8); }
+.gov-detail-skipped { color: var(--tx-warn); background: var(--warning-soft); border-color: var(--brd-5); }
 .gov-detail-empty { color: var(--text-secondary); background: var(--panel-muted); border-color: var(--border-color); }
 .gov-detail-tbl { flex: none; min-width: 110px; font-family: var(--font-mono); font-weight: 650; overflow-wrap: anywhere; }
 @media (max-width: 900px) {

@@ -149,10 +149,10 @@ public class DatabaseServiceImpl implements DatabaseService, CommandLineRunner {
 
     @Override
     @Transactional(readOnly = true)
-    public Result queryByPage(String ascribe, boolean frozenOnly, String recorder, String dateFrom, String dateTo, int page, int size) {
+    public Result queryByPage(String ascribe, boolean frozenOnly, String recorder, String bundleId, String remark, String dateFrom, String dateTo, int page, int size) {
         int offset = (page - 1) * size;
-        List<TestStatic> list = generanMapper.selectByConditionPagedWithDate(ascribe, frozenOnly, recorder, dateFrom, dateTo, size, offset);
-        long total = generanMapper.countByConditionWithDate(ascribe, frozenOnly, recorder, dateFrom, dateTo);
+        List<TestStatic> list = generanMapper.selectByConditionPagedWithDate(ascribe, frozenOnly, recorder, bundleId, remark, dateFrom, dateTo, size, offset);
+        long total = generanMapper.countByConditionWithDate(ascribe, frozenOnly, recorder, bundleId, remark, dateFrom, dateTo);
 
         DataViewType viewType = DataViewType.ALL;
         boolean hasAscribe = ascribe != null && !ascribe.isEmpty();

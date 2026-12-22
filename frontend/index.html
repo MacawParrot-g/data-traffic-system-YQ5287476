@@ -3,10 +3,26 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#071416">
+    <meta name="theme-color" content="#faf9f5">
     <meta name="description" content="DataEye 广告事件归因测试数据管理工作台">
     <link rel="icon" type="image/png" href="/URL.png" />
     <title>DataEye TDM · 测试数据工作台</title>
+    <script>
+      // 首屏防闪烁：在任何模块/样式解析前，尽早把已保存主题写到 <html data-theme>
+      (function () {
+        try {
+          var valid = { classic: 1, glass: 1, dark: 1 };
+          var colors = { classic: '#faf9f5', glass: '#e7ecf3', dark: '#16161a' };
+          var t = localStorage.getItem('tdm_theme');
+          if (!valid[t]) t = 'classic';
+          document.documentElement.setAttribute('data-theme', t);
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', colors[t]);
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'classic');
+        }
+      })();
+    </script>
 </head>
 <body>
 <div id="app"></div>

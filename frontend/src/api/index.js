@@ -146,6 +146,14 @@ export function authStatus() {
     return fetchWithTimeout('/api/auth/status', {}, 10000).then(safeJson)
 }
 
+export function verifyPassword(pwd) {
+    return fetchWithTimeout('/api/auth/verify-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pwd })
+    }, 10000).then(safeJson)
+}
+
 export function createUser(name, pwd, type) {
     return fetchWithTimeout('/api/auth/user/create', {
         method: 'POST',
@@ -311,11 +319,17 @@ export function dropColumn(tableName, columnName) {
     }, 15000).then(safeJson)
 }
 
-export function executeSQL(sql, tableName) {
+export function executeSQL(sql, tableName, sourceUrl, sourceUsername, sourcePassword) {
+    const body = { sql, tableName }
+    if (sourceUrl) {
+        body.sourceUrl = sourceUrl
+        body.sourceUsername = sourceUsername || ''
+        body.sourcePassword = sourcePassword || ''
+    }
     return fetchWithTimeout('/api/dev/table/execute-sql', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sql, tableName })
+        body: JSON.stringify(body)
     }, 60000).then(safeJson)
 }
 
@@ -412,13 +426,15 @@ export function terminalExec(command) {
     }, 120000).then(safeJson)
 }
 
-export function fetchRecordList(ascribe, frozen, page = 1, size = 15, recorder = '', dateFrom = '', dateTo = '') {
+export function fetchRecordList(ascribe, frozen, page = 1, size = 15, recorder = '', bundleId = '', remark = '', dateFrom = '', dateTo = '') {
     const params = new URLSearchParams()
     params.append('page', page)
     params.append('size', size)
     if (ascribe) params.append('ascribe', ascribe)
     if (frozen) params.append('frozen', 'true')
     if (recorder) params.append('recorder', recorder)
+    if (bundleId) params.append('bundleId', bundleId)
+    if (remark) params.append('remark', remark)
     if (dateFrom) params.append('dateFrom', dateFrom)
     if (dateTo) params.append('dateTo', dateTo)
     return fetchWithTimeout('/api/record/list?' + params.toString(), {}, 30000).then(safeJson)
@@ -773,6 +789,41 @@ export function templateWarmUp(ttlSeconds) {
     }, 30000).then(safeJson)
 }
 
+//测试要求(test_require) CRUD —— 评级 A/B/C 下拉可选内容
+export function fetchTestRequireOptions() {
+    return fetchWithTimeout('/api/test-require/options', {}, 15000).then(safeJson)
+}
+
+export function testRequireSearch(params) {
+    return fetchWithTimeout('/api/test-require/manage/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params)
+    }, 30000).then(safeJson)
+}
+
+export function testRequireAdd(content) {
+    return fetchWithTimeout('/api/test-require/manage/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content })
+    }, 15000).then(safeJson)
+}
+
+export function testRequireUpdate(oldContent, content) {
+    return fetchWithTimeout('/api/test-require/manage/update', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ oldContent, content })
+    }, 15000).then(safeJson)
+}
+
+export function testRequireDelete(content) {
+    return fetchWithTimeout('/api/test-require/manage/delete?content=' + encodeURIComponent(content), {
+        method: 'DELETE'
+    }, 15000).then(safeJson)
+}
+
 //新的停止下发接口
 export function stopSecondDelivery(appId, updateVersion) {
     return fetchWithTimeout('/api/proxy/current-version', {
@@ -828,6 +879,45 @@ export function deepSeekSetMessageTtl(sessionId, messageIndex, ttlSeconds) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId, messageIndex, ttlSeconds })
     }, 15000).then(safeJson)
+}
+
+// ============================ 测试历史（Redis 0 号库） ============================
+
+export function saveTestHistory(record) {
+    return fetchWithTimeout('/api/test-history/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(record)
+    }, 15000).then(safeJson)
+}
+
+export function fetchTestHistory({ bundleId = '', keyword = '', dateFrom = '', dateTo = '', page = 1, size = 20 } = {}) {
+    const params = new URLSearchParams({ page, size })
+    if (bundleId) params.append('bundleId', bundleId)
+    if (keyword) params.append('keyword', keyword)
+    if (dateFrom) params.append('dateFrom', dateFrom)
+    if (dateTo) params.append('dateTo', dateTo)
+    return fetchWithTimeout('/api/test-history/list?' + params.toString(), {}, 15000).then(safeJson)
+}
+
+export function testHistoryDuplicateCheck(bundleId) {
+    return fetchWithTimeout('/api/test-history/duplicate-check?bundleId=' + encodeURIComponent(bundleId), {}, 12000).then(safeJson)
+}
+
+export function fetchTestHistoryReport(dateFrom = '', dateTo = '') {
+    const params = new URLSearchParams()
+    if (dateFrom) params.append('dateFrom', dateFrom)
+    if (dateTo) params.append('dateTo', dateTo)
+    const qs = params.toString()
+    return fetchWithTimeout('/api/test-history/report' + (qs ? '?' + qs : ''), {}, 15000).then(safeJson)
+}
+
+export function clearTestHistory() {
+    return fetchWithTimeout('/api/test-history/clear', { method: 'DELETE' }, 15000).then(safeJson)
+}
+
+export function deleteTestHistoryRecord(id) {
+    return fetchWithTimeout('/api/test-history/delete?id=' + encodeURIComponent(id), { method: 'DELETE' }, 15000).then(safeJson)
 }
 
 

@@ -1,0 +1,97 @@
+# ============================================================
+# 后端 —— 2 副本 Deployment + ClusterIP Service
+# 应用监听 8082（application.yml），nginx 反代 backend:8082，故 Service 名必须为 backend、端口 8082。
+# 敏感配置通过 Secret `tds-secrets`，非敏感通过 ConfigMap `tds-config` 注入。
+# 镜像标签默认 :dev，Jenkins 会用 git short sha 渲染替换。
+# ============================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: traffic-data-system
+spec:
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: 8082
+      targetPort: 8082
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: traffic-data-system
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      terminationGracePeriodSeconds: 45   # > spring.lifecycle.timeout-per-shutdown-phase(30s)
+      affinity:
+        podAntiAffinity:                  # 尽量把两个后端分到其他节点（minikube 单节点时自动忽略）
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: backend
+      containers:
+        - name: backend
+          image: myapp-backend:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8082
+          envFrom:
+            - secretRef: { name: tds-secrets }
+            - configMapRef: { name: tds-config }
+          resources:
+            requests: { cpu: "300m", memory: "640Mi" }
+            limits:   { cpu: "1",    memory: "1536Mi" }
+          startupProbe:
+            tcpSocket: { port: 8082 }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 30    # 最多等 20+30*10=320s 启动
+          readinessProbe:
+            tcpSocket: { port: 8082 }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: { port: 8082 }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 5
+          volumeMounts:
+            - name: export
+              mountPath: /data/export
+            - name: backup
+              mountPath: /data/backup
+            - name: pyscript
+              mountPath: /opt/pyscript
+            - name: logs
+              mountPath: /data/logs
+      volumes:
+        # 单节点 minikube：后端 2 副本需共享同一目录，用 hostPath 绕过 RWO 限制
+        - name: export
+          hostPath: { path: /mnt/tds/export, type: DirectoryOrCreate }
+        - name: backup
+          hostPath: { path: /mnt/tds/backup, type: DirectoryOrCreate }
+        - name: pyscript
+          hostPath: { path: /mnt/tds/pyscript, type: DirectoryOrCreate }
+        - name: logs
+          emptyDir: {}

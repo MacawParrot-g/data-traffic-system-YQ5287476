@@ -111,7 +111,16 @@
 
     <div class="timer-panel" v-if="bundleId">
       <div class="timer-left">
-        <div class="timer-row">
+        <div class="timer-row" v-if="autoPollEnabled">
+          <label class="timer-label">轮询查询</label>
+          <input class="timer-input" type="number" v-model.number="autoPollInterval" min="5" max="3600" placeholder="间隔(秒)" title="每间隔多少秒查询一次事件" />
+          <input class="timer-input timer-input-max" type="number" v-model.number="autoPollMaxCount" min="1" max="200" placeholder="最多次数" title="最多轮询多少次；提前命中事件即停" />
+          <button class="btn-timer" @click="startPolling" :disabled="pollActive || autoPollInterval < 1 || autoPollMaxCount < 1 || eventLoading">
+            {{ pollActive ? '轮询中 ' + pollCount + '/' + autoPollMaxCount : '开始轮询' }}
+          </button>
+          <button class="btn-timer-cancel" v-if="pollActive" @click="stopPolling('已手动停止轮询')">停止</button>
+        </div>
+        <div class="timer-row" v-else>
           <label class="timer-label">定时查询</label>
           <input class="timer-input" type="number" v-model.number="timerSeconds" min="1" max="3600" placeholder="秒数" />
           <button class="btn-timer" @click="startTimer" :disabled="timerCountdown > 0 || !timerSeconds || timerSeconds < 1">
@@ -119,6 +128,12 @@
           </button>
           <button class="btn-timer-cancel" v-if="timerCountdown > 0" @click="cancelTimer">取消</button>
         </div>
+        <label class="pause-refresh-toggle" :title="pauseAutoRefresh ? '已暂停：入库后不再自动刷新下一条，请手动点「刷新数据」' : '默认：入库成功 1 秒后自动拉取下一条任务'">
+          <input type="checkbox" :checked="pauseAutoRefresh" @change="setPauseAutoRefresh($event.target.checked)" />
+          <span class="pause-refresh-pill" aria-hidden="true"></span>
+          <span class="pause-refresh-label">入库后暂停自动刷新下一条</span>
+          <span class="pause-refresh-state">{{ pauseAutoRefresh ? '已暂停' : '自动刷新中' }}</span>
+        </label>
         <div class="timer-status" v-if="timerMsg">{{ timerMsg }}</div>
       </div>
       <div class="timer-divider"></div>
@@ -247,10 +262,38 @@
       <!--      <div class="save-success" v-if="saveMsg">{{ saveMsg }}</div>-->
     </div>
 
-    <div class="modal-overlay" v-if="showGradeModal" @click.self="showGradeModal = false">
+    <div class="modal-overlay" v-if="showGradeModal" @click.self="cancelGradeModal">
       <div class="modal-box grade-modal-box">
         <div class="modal-title">应用评级</div>
         <div class="grade-modal-url" :title="bundleId">{{ bundleId }}</div>
+
+        <div class="grade-modal-info">
+          <div class="gmi-version" v-if="currentVersion || checkVerion">
+            <div class="gmi-label">版本比对</div>
+            <div class="version-value">
+              <span class="ver-item">current: {{ currentVersion || '-' }}</span>
+              <span class="ver-item">check: {{ checkVerion || '-' }}</span>
+              <span class="ver-mismatch" v-if="versionMismatch">版本不一致</span>
+            </div>
+            <button v-if="versionMismatch && !isRetestMode" class="btn-stop-delivery" @click="stopDelivery" :disabled="stopDeliveryLoading">
+              {{ stopDeliveryLoading ? '停止中...' : '停止二次下发' }}
+            </button>
+            <div class="retest-frozen-tip" v-else-if="versionMismatch && isRetestMode">复测模式数据源为本地Redis，已禁用停止下发功能</div>
+            <div class="stop-delivery-msg" v-if="stopDeliveryMsg">{{ stopDeliveryMsg }}</div>
+          </div>
+          <div class="gmi-event" v-if="eventResult === 'has_event'">
+            <div class="gmi-label">最新 currentTargetNum</div>
+            <div class="event-value highlight">{{ newCurrentTargetNum }}</div>
+            <div class="event-compare">
+              原始值：<span class="diff">{{ originalCurrentTargetNum }}</span> → 最新值：<span class="diff">{{ newCurrentTargetNum }}</span>
+            </div>
+            <div class="attribution-tags" v-if="attributions.length > 0">
+              <span class="attr-tag" v-for="attr in attributions" :key="attr" :class="attr">{{ attr }}</span>
+            </div>
+            <div class="no-attribution" v-else>无归因</div>
+          </div>
+        </div>
+
         <div class="grade-form-group">
           <label>评级等级</label>
           <div class="grade-options">
@@ -259,24 +302,40 @@
         </div>
         <div class="grade-form-group">
           <label>测试要求 / 备注</label>
-          <textarea v-model="gradeForm.remark" placeholder="输入该应用的测试要求，或从下方备注库选择..." rows="3"></textarea>
-          <select class="grade-remark-select" v-model="gradeRemarkSelect" @focus="loadTemplateOptions('冻结理由')" @change="gradeForm.remark = gradeRemarkSelect">
-            <option value="">从备注库选择（与冻结理由共用，可直接手动输入）</option>
-            <option v-for="opt in frozenReasonOptions" :key="opt" :value="opt">{{ opt }}</option>
-          </select>
-          <div class="grade-remark-lib-tip">选择备注库条目将覆盖上方输入框内容，作为本次评级的测试要求</div>
+          <template v-if="isABCGrade">
+            <select class="grade-remark-select" v-model="gradeForm.remark" @focus="loadTestRequireOptions()">
+              <option value="" disabled>请选择测试要求（仅可选已录入内容）</option>
+              <option v-for="opt in testRequireOptions" :key="opt" :value="opt">{{ opt }}</option>
+            </select>
+            <div class="grade-remark-lib-tip">A/B/C 级的测试要求可从「测试要求管理」中预先录入的内容里选择；如需新增/修改请前往该页面。</div>
+            <label class="grade-custom-label">自定义测试要求（可选，填写后优先于上方下拉）</label>
+            <textarea class="grade-custom-input" v-model="gradeForm.customRemark" placeholder="在此手动输入本次的测试要求 / 备注内容，若填写则覆盖下拉选择并作为最终写入内容…" rows="3"></textarea>
+            <label class="grw-toggle" :title="writeRequireToRemark ? '开启后，本次选择的测试要求内容将写入数据条的备注字段' : '默认关闭：测试要求仅作为评级记录，不写入数据条备注'">
+              <input type="checkbox" v-model="writeRequireToRemark" />
+              <span class="grw-pill" aria-hidden="true"></span>
+              <span class="grw-label">将测试要求写入数据条备注</span>
+            </label>
+          </template>
+          <template v-else>
+            <textarea v-model="gradeForm.remark" placeholder="输入该应用的测试要求，或从下方备注库选择..." rows="3"></textarea>
+            <select class="grade-remark-select" v-model="gradeRemarkSelect" @focus="loadTemplateOptions('冻结理由')" @change="gradeForm.remark = gradeRemarkSelect">
+              <option value="">从备注库选择（与冻结理由共用，可直接手动输入）</option>
+              <option v-for="opt in frozenReasonOptions" :key="opt" :value="opt">{{ opt }}</option>
+            </select>
+            <div class="grade-remark-lib-tip">选择备注库条目将覆盖上方输入框内容，作为本次评级的测试要求</div>
+          </template>
         </div>
         <div class="grade-form-group">
           <label>评分人</label>
           <input :value="currentUserName" disabled class="grade-disabled-input" />
         </div>
         <div class="grade-modal-actions">
-          <button class="btn-modal btn-cancel" @click="showGradeModal = false">取消</button>
+          <button class="btn-modal btn-cancel" @click="cancelGradeModal">取消</button>
           <button class="btn-modal btn-grade-save" @click="submitGrade" :disabled="gradeSaving">
             {{ gradeSaving ? '保存中...' : '保存评级' }}
           </button>
         </div>
-        <div v-if="gradeMsg" class="feedback" :class="{ 'feedback-ok': gradeMsg.startsWith(''), 'feedback-err': gradeMsg.startsWith('') }" style="margin-top:10px">
+        <div v-if="gradeMsg" class="feedback" :class="{ 'feedback-ok': gradeMsg.startsWith('✅'), 'feedback-err': gradeMsg.startsWith('❌') }" style="margin-top:10px">
           {{ gradeMsg }}
         </div>
       </div>
@@ -295,6 +354,37 @@
         </div>
       </div>
     </div>
+    <div class="modal-overlay dedup-overlay" v-if="showDedupModal">
+      <div class="modal-box dedup-modal-box">
+        <div class="dedup-badge">重复应用</div>
+        <h3 class="modal-title">该应用近期已被你测试过</h3>
+        <p class="modal-desc">检测到当前任务与「测试历史」重复，请确认接下来如何处理。选择「刷掉」不会入库，选择「冻结不入库」将冻结并评级 D 但跳过数据入库。</p>
+        <div class="dedup-info-card">
+          <div class="dedup-info-row"><span class="dedup-k">Bundle ID</span><span class="dedup-v mono">{{ dedupInfo?.bundleId || '-' }}</span></div>
+          <div class="dedup-info-row"><span class="dedup-k">历史命中次数</span><span class="dedup-v">{{ dedupInfo?.count ?? 1 }} 次</span></div>
+          <div class="dedup-info-row"><span class="dedup-k">上次测试时间</span><span class="dedup-v">{{ dedupInfo?.lastApplyTime || dedupInfo?.lastCreateTime || '-' }}</span></div>
+          <div class="dedup-info-row"><span class="dedup-k">距今间隔</span><span class="dedup-v accent">{{ dedupInfo?.intervalText || '-' }}</span></div>
+        </div>
+        <div class="dedup-url" v-if="dedupInfo?.downloadUrl">{{ dedupInfo.downloadUrl }}</div>
+        <div class="dedup-reason-wrap">
+          <label class="grade-custom-label">冻结理由（仅「冻结不入库」需要）</label>
+          <input class="grade-custom-input" type="text" v-model="dedupReasonText" placeholder="填写冻结理由后点击「冻结不入库」…" />
+        </div>
+        <div class="modal-actions dedup-actions">
+          <button class="btn-modal btn-retest" @click="onDedupRetest">重新测试</button>
+          <button class="btn-modal btn-cancel" @click="onDedupDiscard">刷掉（不入库，换下一条）</button>
+          <button class="btn-modal btn-dedup-freeze" @click="onDedupFreezeNoInsert" :disabled="dedupFrozenLoading">
+            {{ dedupFrozenLoading ? '冻结中...' : '冻结不入库' }}
+          </button>
+        </div>
+        <div v-if="dedupFrozenLoading" class="feedback feedback-ok" style="margin-top:10px">正在冻结并评级 D，随后自动刷新下一条（跳过入库）…</div>
+      </div>
+    </div>
+    <PasswordConfirmDialog
+        :visible="flushDialogVisible"
+        @confirm="onFlushConfirmed"
+        @cancel="flushDialogVisible = false"
+    />
   </div>
 </template>
 
@@ -305,7 +395,7 @@
   margin: 0 auto;
   color: var(--text-primary);
   font-family: var(--font-sans);
-  --panel-muted: #f6f1e7;
+  --panel-muted: var(--surf-1);
   --panel-hover: #f1ebdf;
 }
 .auto-mode *, .auto-mode *::before, .auto-mode *::after { box-sizing: border-box; }
@@ -351,7 +441,7 @@
   padding: 6px 10px;
   color: var(--accent-strong);
   background: var(--accent-soft);
-  border: 1px solid #ecdfce;
+  border: 1px solid var(--brd-warm);
   border-radius: 999px;
   font-size: 10px;
   font-weight: 650;
@@ -361,7 +451,7 @@
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(201,106,69,0.1);
+  box-shadow: 0 0 0 3px var(--accent-glow);
 }
 .top-bar { margin-bottom: 14px; }
 .top-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
@@ -371,10 +461,10 @@
   align-items: center;
   gap: 18px;
   padding: 14px 16px;
-  background: rgba(255,255,255,0.78);
+  background: var(--surf-trans-m);
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255,255,255,0.9);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--inset-hi);
   backdrop-filter: blur(18px) saturate(125%);
   -webkit-backdrop-filter: blur(18px) saturate(125%);
 }
@@ -421,7 +511,7 @@
   min-height: 40px;
   padding: 9px 12px;
   color: var(--text-primary);
-  background: #fffdf6;
+  background: var(--surf-2);
   border: 1px solid var(--border-color);
   border-radius: 10px;
   outline: none;
@@ -430,7 +520,7 @@
   transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }
 .input-group input::placeholder { color: var(--text-tertiary); font-family: var(--font-sans); }
-.input-group input:focus { background: #fff; border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
+.input-group input:focus { background: var(--surf-white); border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
 .preview-url {
   margin: 11px 0 0;
   padding: 9px 11px;
@@ -461,26 +551,26 @@
   transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease, border-color 160ms ease;
 }
 .btn-refresh, .btn-save {
-  color: #fff;
+  color: var(--accent-text);
   background: var(--accent);
   border-color: var(--accent-strong);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 5px 14px rgba(201,106,69,0.14);
+  box-shadow: inset 0 1px 0 var(--inset-hi), 0 5px 14px rgba(201,106,69,0.14);
 }
 .btn-event {
   color: var(--accent-strong);
   background: var(--accent-soft);
-  border-color: #e6d3c2;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.7);
+  border-color: var(--brd-10);
+  box-shadow: inset 0 1px 0 var(--inset-hi);
   font-weight: 750;
 }
-.btn-timer { color: var(--accent-strong); background: #fff; border-color: var(--border-color); }
-.btn-timer-cancel, .btn-cancel { color: var(--text-secondary); background: #fff; border-color: var(--border-color); }
-.btn-frozen { margin-top: 10px; color: #276b83; background: var(--info-soft); border-color: #dbe4ea; }
+.btn-timer { color: var(--accent-strong); background: var(--surf-white); border-color: var(--border-color); }
+.btn-timer-cancel, .btn-cancel { color: var(--text-secondary); background: var(--surf-white); border-color: var(--border-color); }
+.btn-frozen { margin-top: 10px; color: var(--tx-info); background: var(--info-soft); border-color: var(--brd-4); }
 .btn-refresh:hover:not(:disabled), .btn-event:hover:not(:disabled), .btn-save:hover:not(:disabled),
 .btn-frozen:hover:not(:disabled), .btn-timer:hover:not(:disabled), .btn-timer-cancel:hover:not(:disabled),
 .btn-modal:hover:not(:disabled), .btn-grade:hover:not(:disabled) { transform: translateY(-1px); box-shadow: var(--shadow-md); }
 .btn-refresh:hover:not(:disabled), .btn-save:hover:not(:disabled) { background: var(--accent-strong); }
-.btn-event:hover:not(:disabled), .btn-timer:hover:not(:disabled) { background: #f1e3d5; border-color: #e0cbb4; }
+.btn-event:hover:not(:disabled), .btn-timer:hover:not(:disabled) { background: var(--surf-warm); border-color: var(--brd-warm); }
 .auto-mode button:disabled { opacity: 0.48; cursor: not-allowed; transform: none; box-shadow: none; }
 .duplicate-tip {
   display: flex;
@@ -488,9 +578,9 @@
   gap: 9px;
   margin-bottom: 12px;
   padding: 10px 12px;
-  color: #8c5c17;
+  color: var(--tx-warn);
   background: var(--warning-soft);
-  border: 1px solid #eddbb7;
+  border: 1px solid var(--brd-5);
   border-radius: 10px;
   font-size: 11px;
   line-height: 1.6;
@@ -518,7 +608,7 @@
   margin-bottom: 14px;
   padding: 13px;
   color: var(--text-secondary);
-  background: rgba(255,255,255,0.62);
+  background: var(--surf-trans-l);
   border: 1px solid var(--border-color);
   border-radius: 11px;
   font-size: 11px;
@@ -526,7 +616,7 @@
 .loading-spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid #e0d5c2;
+  border: 2px solid var(--brd-1);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: task-spin 700ms linear infinite;
@@ -543,10 +633,10 @@
   padding: 42px 22px;
   overflow: hidden;
   text-align: center;
-  background-color: rgba(255,255,255,0.66);
-  background-image: linear-gradient(rgba(201,106,69,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(201,106,69,0.025) 1px, transparent 1px);
+  background-color: var(--surf-trans-m);
+  background-image: linear-gradient(var(--accent-grid) 1px, transparent 1px), linear-gradient(90deg, var(--accent-grid) 1px, transparent 1px);
   background-size: 24px 24px;
-  border: 1px dashed #ddd0bb;
+  border: 1px dashed var(--brd-2);
   border-radius: var(--radius-lg);
 }
 .empty-icon {
@@ -556,10 +646,10 @@
   height: 62px;
   margin-bottom: 15px;
   color: var(--accent-strong);
-  background: rgba(248,233,223,0.86);
-  border: 1px solid #e6d3c2;
+  background: var(--surf-warm);
+  border: 1px solid var(--brd-10);
   border-radius: 18px;
-  box-shadow: inset 0 1px 0 #fff, 0 8px 22px rgba(201,106,69,0.07);
+  box-shadow: inset 0 1px 0 var(--inset-hi), 0 8px 22px rgba(201,106,69,0.07);
   font-family: var(--font-mono);
   font-size: 15px;
   font-weight: 750;
@@ -590,10 +680,10 @@
   max-width: 100%;
   height: auto;
   padding: 8px;
-  background: #fff;
-  border: 1px solid #e6ddcb;
+  background: var(--surf-white);
+  border: 1px solid var(--brd-3);
   border-radius: 12px;
-  box-shadow: 0 7px 22px rgba(70,55,35,0.06), inset 0 1px 0 #fff;
+  box-shadow: 0 7px 22px rgba(70,55,35,0.06), inset 0 1px 0 var(--inset-hi);
 }
 .app-status-row { display: flex; justify-content: center; margin-top: 12px; }
 .app-status-badge {
@@ -609,19 +699,19 @@
   font-weight: 700;
 }
 .app-status-badge::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-.app-status-badge.normal { color: #176e52; background: var(--success-soft); border-color: #d9e4d0; }
-.app-status-badge.frozen { color: #276b83; background: var(--info-soft); border-color: #dbe4ea; }
-.app-status-badge.unknown { color: #a94444; background: var(--danger-soft); border-color: #f0d6cc; }
+.app-status-badge.normal { color: var(--tx-ok); background: var(--success-soft); border-color: var(--brd-7); }
+.app-status-badge.frozen { color: var(--tx-info); background: var(--info-soft); border-color: var(--brd-4); }
+.app-status-badge.unknown { color: var(--tx-danger2); background: var(--danger-soft); border-color: var(--brd-8); }
 .side-info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: center; gap: 9px; min-width: 0; padding: 16px; }
 .info-card {
   min-width: 0;
   padding: 11px 12px;
-  background: #fffdf6;
+  background: var(--surf-2);
   border: 1px solid var(--border-color);
   border-radius: 11px;
   transition: border-color 160ms ease, background 160ms ease;
 }
-.info-card:hover { background: #fff; border-color: #ddd0bb; }
+.info-card:hover { background: var(--surf-white); border-color: var(--brd-2); }
 .info-card-label {
   margin-bottom: 5px;
   color: var(--text-tertiary);
@@ -637,8 +727,8 @@
 .version-card { margin-bottom: 14px; background: var(--bg-card); }
 .version-card .version-value { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 11px; }
 .version-card .ver-item { padding: 4px 8px; color: var(--text-secondary); background: var(--panel-muted); border: 1px solid var(--border-color); border-radius: 7px; font-family: var(--font-mono); }
-.version-card .ver-mismatch { padding: 4px 8px; color: #a94444; background: var(--danger-soft); border: 1px solid #f0d6cc; border-radius: 7px; font-weight: 700; }
-.btn-stop-delivery { min-height: 32px; margin-top: 9px; padding: 6px 12px; color: #a94444; background: var(--danger-soft); border: 1px solid #f0d6cc; border-radius: 8px; font-size: 10px; font-weight: 650; cursor: pointer; }
+.version-card .ver-mismatch { padding: 4px 8px; color: var(--tx-danger2); background: var(--danger-soft); border: 1px solid var(--brd-8); border-radius: 7px; font-weight: 700; }
+.btn-stop-delivery { min-height: 32px; margin-top: 9px; padding: 6px 12px; color: var(--tx-danger2); background: var(--danger-soft); border: 1px solid var(--brd-8); border-radius: 8px; font-size: 10px; font-weight: 650; cursor: pointer; }
 .stop-delivery-msg { margin-top: 7px; color: var(--success); font-size: 10px; font-weight: 600; }
 .timer-panel {
   display: grid;
@@ -661,7 +751,7 @@
   padding: 7px 8px;
   color: var(--text-primary);
   text-align: center;
-  background: #fffdf6;
+  background: var(--surf-2);
   border: 1px solid var(--border-color);
   border-radius: 9px;
   outline: none;
@@ -670,16 +760,26 @@
 }
 .timer-input:focus { border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
 .timer-status { margin-top: 8px; color: var(--accent-strong); font-size: 10px; line-height: 1.6; }
+.pause-refresh-toggle { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 6px 10px; background: var(--surface-2); border: 1px solid var(--brd-2); border-radius: var(--radius-sm); cursor: pointer; user-select: none; font-size: 11px; color: var(--tx-2); }
+.pause-refresh-toggle input[type="checkbox"] { position: absolute; opacity: 0; width: 0; height: 0; }
+.pause-refresh-pill { position: relative; display: inline-block; width: 34px; height: 18px; background: var(--brd-2); border-radius: 999px; transition: background 0.18s ease; flex-shrink: 0; }
+.pause-refresh-pill::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; background: #fff; border-radius: 50%; box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: transform 0.18s ease; }
+.pause-refresh-toggle input:checked + .pause-refresh-pill { background: var(--accent); }
+.pause-refresh-toggle input:checked + .pause-refresh-pill::after { transform: translateX(16px); }
+.pause-refresh-toggle input:focus-visible + .pause-refresh-pill { box-shadow: 0 0 0 3px var(--accent-glow); }
+.pause-refresh-label { font-weight: 600; color: var(--tx-2); }
+.pause-refresh-state { padding: 2px 6px; font-size: 10px; border-radius: 999px; background: var(--success-soft); color: var(--tx-ok); border: 1px solid var(--brd-7); }
+.pause-refresh-toggle input:checked ~ .pause-refresh-state { background: var(--warn-soft, #fff5e1); color: var(--tx-warn, #a76b00); border-color: var(--brd-warn, #f3d38a); }
 .timer-divider { width: 1px; background: var(--border-color); }
 .timer-right { min-width: 0; }
-.event-result { padding: 12px 13px; background: var(--success-soft); border: 1px solid #d9e4d0; border-radius: 11px; font-size: 11px; line-height: 1.7; }
-.event-result.no-event { text-align: left; background: #fffdf6; border-color: var(--border-color); }
+.event-result { padding: 12px 13px; background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 11px; font-size: 11px; line-height: 1.7; }
+.event-result.no-event { text-align: left; background: var(--surf-2); border-color: var(--border-color); }
 .event-result.no-event .event-label { font-size: 11px; }
 .event-result.no-event .event-value { font-size: 18px; font-weight: 700; }
 .event-label, .frozen-label { margin-bottom: 3px; color: var(--text-tertiary); font-family: var(--font-mono); font-size: 8px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; }
 .event-value { color: var(--text-primary); font-size: 12px; font-weight: 650; }
 .event-value.highlight { color: var(--accent-strong); font-family: var(--font-mono); font-size: 22px; line-height: 1.3; }
-.event-compare { margin-top: 8px; padding: 7px 9px; color: var(--text-secondary); background: rgba(255,255,255,0.72); border: 1px solid #e6ddcb; border-radius: 8px; font-size: 10px; }
+.event-compare { margin-top: 8px; padding: 7px 9px; color: var(--text-secondary); background: var(--surf-trans-m); border: 1px solid var(--brd-3); border-radius: 8px; font-size: 10px; }
 .event-compare .diff { color: var(--accent-strong); font-family: var(--font-mono); font-weight: 700; }
 .attribution-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .attr-tag { display: inline-flex; align-items: center; min-height: 22px; padding: 3px 8px; color: #ffffff; background: #2f6b46; border: 1px solid #2f6b46; border-radius: 6px; font-family: var(--font-mono); font-size: 9px; font-weight: 700; }
@@ -687,26 +787,26 @@
 .attr-tag.adjust { color: #ffffff; background: #b5651d; border-color: #b5651d; }
 .attr-tag.singular { color: #ffffff; background: #3a6ea5; border-color: #3a6ea5; }
 .attr-tag.tenjin { color: #ffffff; background: #6b4fa6; border-color: #6b4fa6; }
-.no-attribution { display: inline-block; margin-top: 8px; padding: 5px 8px; color: #8c5c17; background: var(--warning-soft); border: 1px solid #eddbb7; border-radius: 7px; font-size: 10px; font-weight: 650; }
-.event-placeholder { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 70px; padding: 12px; color: var(--text-tertiary); background: var(--panel-muted); border: 1px dashed #ddd0bb; border-radius: 10px; font-size: 10px; }
-.event-placeholder-icon { position: relative; width: 15px; height: 15px; border: 1.5px solid #a99f8c; border-radius: 50%; }
-.event-placeholder-icon::after { content: ''; position: absolute; right: -4px; bottom: -3px; width: 6px; height: 1.5px; background: #a99f8c; transform: rotate(45deg); border-radius: 2px; }
+.no-attribution { display: inline-block; margin-top: 8px; padding: 5px 8px; color: var(--tx-warn); background: var(--warning-soft); border: 1px solid var(--brd-5); border-radius: 7px; font-size: 10px; font-weight: 650; }
+.event-placeholder { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 70px; padding: 12px; color: var(--text-tertiary); background: var(--panel-muted); border: 1px dashed var(--brd-2); border-radius: 10px; font-size: 10px; }
+.event-placeholder-icon { position: relative; width: 15px; height: 15px; border: 1.5px solid var(--tx-5); border-radius: 50%; }
+.event-placeholder-icon::after { content: ''; position: absolute; right: -4px; bottom: -3px; width: 6px; height: 1.5px; background: var(--tx-5); transform: rotate(45deg); border-radius: 2px; }
 .frozen-reason-box { display: grid; gap: 7px; margin-top: 9px; }
 .frozen-reason-input, .frozen-reason-select {
   width: 100%;
   min-height: 36px;
   padding: 8px 10px;
   color: var(--text-primary);
-  background: #fff;
+  background: var(--surf-white);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   outline: none;
   font-size: 10px;
 }
 .frozen-reason-input:focus, .frozen-reason-select:focus { border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
-.frozen-reason-select:disabled { color: var(--text-tertiary); background: #f3eee4; cursor: not-allowed; }
-.frozen-remark-tip { margin-top: 8px; color: #8c5c17; font-size: 10px; line-height: 1.6; }
-.frozen-result { margin-top: 9px; padding: 9px 11px; color: #276b83; background: var(--info-soft); border: 1px solid #dbe4ea; border-radius: 9px; }
+.frozen-reason-select:disabled { color: var(--text-tertiary); background: var(--surf-beige); cursor: not-allowed; }
+.frozen-remark-tip { margin-top: 8px; color: var(--tx-warn); font-size: 10px; line-height: 1.6; }
+.frozen-result { margin-top: 9px; padding: 9px 11px; color: var(--tx-info); background: var(--info-soft); border: 1px solid var(--brd-4); border-radius: 9px; }
 .frozen-value { font-size: 10px; line-height: 1.6; }
 .retest-frozen-tip { margin-top: 8px; color: var(--text-tertiary); font-size: 10px; line-height: 1.6; }
 .form-section {
@@ -727,7 +827,7 @@
   min-height: 38px;
   padding: 8px 11px;
   color: var(--text-primary);
-  background: #fffdf6;
+  background: var(--surf-2);
   border: 1px solid var(--border-color);
   border-radius: 9px;
   outline: none;
@@ -735,20 +835,20 @@
   transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }
 .form-group textarea { min-height: 76px; resize: vertical; line-height: 1.7; }
-.form-group input:focus, .form-group select:focus, .form-group textarea:focus { background: #fff; border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
-.form-group input:disabled { color: var(--text-secondary); background: #f3eee4; cursor: not-allowed; }
+.form-group input:focus, .form-group select:focus, .form-group textarea:focus { background: var(--surf-white); border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
+.form-group input:disabled { color: var(--text-secondary); background: var(--surf-beige); cursor: not-allowed; }
 .form-group br { display: none; }
 .form-group textarea + select, .form-group br + select { margin-top: 8px; }
 .date-source-toggle { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
-.date-source-btn { min-height: 28px; padding: 4px 9px; color: var(--text-secondary); background: #fff; border: 1px solid var(--border-color); border-radius: 7px; font-size: 9px; font-weight: 600; cursor: pointer; }
-.date-source-btn.active { color: var(--accent-strong); background: var(--accent-soft); border-color: #e6d3c2; }
+.date-source-btn { min-height: 28px; padding: 4px 9px; color: var(--text-secondary); background: var(--surf-white); border: 1px solid var(--border-color); border-radius: 7px; font-size: 9px; font-weight: 600; cursor: pointer; }
+.date-source-btn.active { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--brd-10); }
 .date-readonly { font-family: var(--font-mono); }
-.retest-date { color: var(--accent-strong) !important; background: var(--accent-soft) !important; border-color: #e6d6c0 !important; }
+.retest-date { color: var(--accent-strong) !important; background: var(--accent-soft) !important; border-color: var(--brd-13) !important; }
 .form-btn-row { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 4px; }
-.save-success-tag { display: inline-flex; align-items: center; min-height: 30px; padding: 5px 10px; color: #176e52; background: var(--success-soft); border: 1px solid #d9e4d0; border-radius: 8px; font-size: 10px; font-weight: 650; }
-.save-success { margin-top: 10px; padding: 9px 11px; color: #176e52; background: var(--success-soft); border: 1px solid #d9e4d0; border-radius: 9px; font-size: 11px; }
-.auto-normal-tag { display: inline-flex; padding: 7px 12px; color: #176e52; background: var(--success-soft); border: 1px solid #d9e4d0; border-radius: 8px; font-size: 11px; font-weight: 650; }
-.graded-warning { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 13px; padding: 9px 11px; color: #8c5c17; background: var(--warning-soft); border: 1px solid #eddbb7; border-radius: 9px; font-size: 10px; line-height: 1.7; }
+.save-success-tag { display: inline-flex; align-items: center; min-height: 30px; padding: 5px 10px; color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 8px; font-size: 10px; font-weight: 650; }
+.save-success { margin-top: 10px; padding: 9px 11px; color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 9px; font-size: 11px; }
+.auto-normal-tag { display: inline-flex; padding: 7px 12px; color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); border-radius: 8px; font-size: 11px; font-weight: 650; }
+.graded-warning { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 13px; padding: 9px 11px; color: var(--tx-warn); background: var(--warning-soft); border: 1px solid var(--brd-5); border-radius: 9px; font-size: 10px; line-height: 1.7; }
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -770,10 +870,10 @@
   overflow-y: auto;
   color: var(--text-primary);
   text-align: left;
-  background: linear-gradient(145deg, rgba(255,255,255,0.96), rgba(250,246,238,0.92));
-  border: 1px solid rgba(255,255,255,0.82);
+  background: var(--card-grad);
+  border: 1px solid var(--brd-white);
   border-radius: 20px;
-  box-shadow: inset 0 1px 0 #fff, var(--shadow-lg);
+  box-shadow: inset 0 1px 0 var(--inset-hi), var(--shadow-lg);
   backdrop-filter: blur(26px) saturate(140%);
   -webkit-backdrop-filter: blur(26px) saturate(140%);
 }
@@ -781,11 +881,11 @@
 .modal-title { margin-bottom: 8px; color: var(--text-primary); font-size: 17px; line-height: 1.5; font-weight: 750; }
 .modal-desc { margin-bottom: 18px; color: var(--text-secondary); font-size: 11px; line-height: 1.8; }
 .modal-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.btn-modal.btn-retest { color: #fff; background: var(--accent); border-color: var(--accent-strong); }
-.btn-modal.btn-cancel { color: var(--text-secondary); background: rgba(255,255,255,0.72); border-color: var(--border-color); }
+.btn-modal.btn-retest { color: var(--accent-text); background: var(--accent); border-color: var(--accent-strong); }
+.btn-modal.btn-cancel { color: var(--text-secondary); background: var(--surf-trans-m); border-color: var(--border-color); }
 .feedback { padding: 9px 11px; border-radius: 8px; font-size: 10px; line-height: 1.6; }
-.feedback-ok { color: #176e52; background: var(--success-soft); border: 1px solid #d9e4d0; }
-.feedback-err { color: #a94444; background: var(--danger-soft); border: 1px solid #f0d6cc; }
+.feedback-ok { color: var(--tx-ok); background: var(--success-soft); border: 1px solid var(--brd-7); }
+.feedback-err { color: var(--tx-danger2); background: var(--danger-soft); border: 1px solid var(--brd-8); }
 @media (max-width: 700px) {
   .workspace-heading { align-items: flex-start; }
   .combined-action-bar { grid-template-columns: 1fr; gap: 12px; }
@@ -843,34 +943,34 @@
 .realtime-refresh-hint { color: var(--text-tertiary); font-size: 9px; line-height: 1.5; }
 .side-info .version-card, .side-info .grade-card { grid-column: 1 / -1; margin-bottom: 0; }
 .grade-card { position: relative; cursor: default; }
-.grade-card:has(.grade-badge) { border-color: #ddd0bb; }
+.grade-card:has(.grade-badge) { border-color: var(--brd-2); }
 .grade-loading { color: var(--text-tertiary); font-size: 10px; }
 .grade-badge { display: inline-flex; align-items: center; min-height: 29px; padding: 4px 12px; border: 1px solid transparent; border-radius: 8px; font-family: var(--font-mono); font-size: 14px; font-weight: 750; }
-.grade-a { color: #176e52; background: var(--success-soft); border-color: #d9e4d0; }
-.grade-b { color: #276b83; background: var(--info-soft); border-color: #dbe4ea; }
-.grade-c { color: #8c5c17; background: var(--warning-soft); border-color: #eddbb7; }
-.grade-d { color: #a94444; background: var(--danger-soft); border-color: #f0d6cc; }
+.grade-a { color: var(--tx-ok); background: var(--success-soft); border-color: var(--brd-7); }
+.grade-b { color: var(--tx-info); background: var(--info-soft); border-color: var(--brd-4); }
+.grade-c { color: var(--tx-warn); background: var(--warning-soft); border-color: var(--brd-5); }
+.grade-d { color: var(--tx-danger2); background: var(--danger-soft); border-color: var(--brd-8); }
 .grade-none { color: var(--text-tertiary); font-size: 11px; }
 .grade-remark { margin-top: 8px; color: var(--text-secondary); font-size: 10px; line-height: 1.7; overflow-wrap: anywhere; }
-.btn-grade { color: #8c5c17; background: var(--warning-soft); border-color: #e6d2aa; }
-.btn-grade:hover:not(:disabled) { background: #f8ead0; }
+.btn-grade { color: var(--tx-warn); background: var(--warning-soft); border-color: var(--brd-warm); }
+.btn-grade:hover:not(:disabled) { background: var(--surf-warm); }
 .grade-modal-box { width: min(100%, 500px); }
 .grade-modal-url { max-height: 72px; margin: 10px 0 16px; padding: 9px 11px; overflow-y: auto; color: var(--text-secondary); background: rgba(248,243,235,0.85); border: 1px solid var(--border-color); border-radius: 9px; font-family: var(--font-mono); font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
 .grade-form-group { margin-bottom: 14px; }
 .grade-form-group label { display: block; margin-bottom: 6px; color: var(--text-secondary); font-size: 10px; font-weight: 650; }
 .grade-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.grade-option-btn { min-height: 40px; padding: 8px; color: var(--text-secondary); background: rgba(255,255,255,0.7); border: 1px solid var(--border-color); border-radius: 9px; font-family: var(--font-mono); font-size: 12px; font-weight: 750; cursor: pointer; transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease; }
-.grade-option-btn:hover { transform: translateY(-1px); border-color: #ddd0bb; }
-.grade-option-btn.active.grade-a { color: #176e52; background: var(--success-soft); border-color: #88c7aa; box-shadow: 0 0 0 2px rgba(23,140,104,0.08); }
-.grade-option-btn.active.grade-b { color: #276b83; background: var(--info-soft); border-color: #8fbed0; box-shadow: 0 0 0 2px rgba(49,130,165,0.08); }
-.grade-option-btn.active.grade-c { color: #8c5c17; background: var(--warning-soft); border-color: #dbb56f; box-shadow: 0 0 0 2px rgba(197,122,22,0.08); }
-.grade-option-btn.active.grade-d { color: #a94444; background: var(--danger-soft); border-color: #df9c96; box-shadow: 0 0 0 2px rgba(213,82,82,0.08); }
+.grade-option-btn { min-height: 40px; padding: 8px; color: var(--text-secondary); background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 9px; font-family: var(--font-mono); font-size: 12px; font-weight: 750; cursor: pointer; transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease; }
+.grade-option-btn:hover { transform: translateY(-1px); border-color: var(--brd-2); }
+.grade-option-btn.active.grade-a { color: var(--tx-ok); background: var(--success-soft); border-color: #88c7aa; box-shadow: 0 0 0 2px rgba(23,140,104,0.08); }
+.grade-option-btn.active.grade-b { color: var(--tx-info); background: var(--info-soft); border-color: #8fbed0; box-shadow: 0 0 0 2px rgba(49,130,165,0.08); }
+.grade-option-btn.active.grade-c { color: var(--tx-warn); background: var(--warning-soft); border-color: var(--brd-warm); box-shadow: 0 0 0 2px rgba(197,122,22,0.08); }
+.grade-option-btn.active.grade-d { color: var(--tx-danger2); background: var(--danger-soft); border-color: var(--brd-danger); box-shadow: 0 0 0 2px rgba(213,82,82,0.08); }
 .grade-form-group textarea, .grade-remark-select, .grade-disabled-input {
   width: 100%;
   min-height: 38px;
   padding: 9px 11px;
   color: var(--text-primary);
-  background: rgba(255,255,255,0.76);
+  background: var(--surf-trans-m);
   border: 1px solid var(--border-color);
   border-radius: 9px;
   outline: none;
@@ -879,10 +979,50 @@
 .grade-form-group textarea { min-height: 82px; resize: vertical; line-height: 1.7; }
 .grade-form-group textarea:focus, .grade-remark-select:focus { border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
 .grade-remark-select { margin-top: 8px; }
-.grade-disabled-input { color: var(--text-secondary); background: #f3eee4; }
+.grade-disabled-input { color: var(--text-secondary); background: var(--surf-beige); }
 .grade-remark-lib-tip { margin-top: 6px; color: var(--text-tertiary); font-size: 9px; line-height: 1.6; }
+.grade-modal-info { margin-bottom: 14px; padding: 11px 12px; background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 11px; }
+.grade-modal-info .gmi-version + .gmi-event { margin-top: 11px; padding-top: 11px; border-top: 1px dashed var(--border-color); }
+.gmi-label { margin-bottom: 7px; color: var(--text-secondary); font-size: 10px; font-weight: 650; letter-spacing: .02em; }
+.gmi-version .version-value { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 11px; }
+.gmi-version .ver-item { padding: 4px 8px; color: var(--text-secondary); background: var(--panel-muted); border: 1px solid var(--border-color); border-radius: 7px; font-family: var(--font-mono); }
+.gmi-version .ver-mismatch { padding: 4px 8px; color: var(--tx-danger2); background: var(--danger-soft); border: 1px solid var(--brd-8); border-radius: 7px; font-weight: 700; }
+.gmi-event .event-value { color: var(--text-primary); font-family: var(--font-mono); font-size: 18px; font-weight: 700; }
+.gmi-event .event-value.highlight { color: var(--success); }
+.grw-toggle { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 6px 10px; background: var(--surf-white); border: 1px solid var(--border-color); border-radius: 9px; cursor: pointer; user-select: none; }
+.grw-toggle input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; }
+.grw-pill { position: relative; flex: 0 0 auto; width: 34px; height: 18px; background: var(--border-color); border-radius: 999px; transition: background 160ms ease; }
+.grw-pill::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; background: var(--surf-white, #fff); border: 1px solid var(--border-color); border-radius: 50%; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform 160ms ease; }
+.grw-toggle input:checked + .grw-pill { background: var(--accent); }
+.grw-toggle input:checked + .grw-pill::after { background: var(--accent-text, #fff); transform: translateX(16px); }
+.grw-toggle input:focus-visible + .grw-pill { box-shadow: 0 0 0 3px var(--accent-glow); }
+.grw-label { color: var(--text-secondary); font-size: 10px; font-weight: 600; }
+/* 主题修正：暗黑/玻璃下未选中时轨道与滑块都是深色会糊在一起，这里只调颜色拉开对比 */
+:root[data-theme="dark"] .grw-pill { background: #4a4a55; }
+:root[data-theme="dark"] .grw-pill::after { background: #f0ece3; border-color: #5c5c68; }
+:root[data-theme="glass"] .grw-pill { background: rgba(70,82,98,0.4); }
+:root[data-theme="glass"] .grw-pill::after { background: #ffffff; border-color: rgba(255,255,255,0.75); }
+/* ===== A/B/C 自定义测试要求输入 ===== */
+.grade-custom-label { display: block; margin: 12px 0 6px; color: var(--text-secondary); font-size: 10px; font-weight: 650; }
+.grade-custom-input { width: 100%; min-height: 60px; padding: 9px 11px; color: var(--text-primary); background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 9px; outline: none; font-size: 11px; line-height: 1.7; resize: vertical; }
+.grade-custom-input:focus { border-color: var(--accent-light); box-shadow: 0 0 0 3px var(--accent-glow); }
+/* ===== 去重提示弹窗 ===== */
+.dedup-modal-box { width: min(100%, 480px); }
+.dedup-badge { display: inline-flex; align-items: center; margin-bottom: 10px; padding: 4px 11px; color: var(--tx-warn); background: var(--warning-soft); border: 1px solid var(--brd-5); border-radius: 999px; font-size: 10px; font-weight: 750; letter-spacing: .02em; }
+.dedup-info-card { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 4px 0 14px; padding: 12px 14px; background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 12px; }
+.dedup-info-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.dedup-k { color: var(--text-tertiary); font-size: 10px; font-weight: 650; }
+.dedup-v { color: var(--text-primary); font-size: 12px; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.dedup-v.mono { font-family: var(--font-mono); }
+.dedup-v.accent { color: var(--accent-text); background: var(--accent); padding: 2px 9px; border-radius: 7px; font-weight: 750; }
+.dedup-url { max-height: 60px; margin-bottom: 12px; padding: 8px 10px; overflow-y: auto; color: var(--text-secondary); background: rgba(248,243,235,0.85); border: 1px solid var(--border-color); border-radius: 9px; font-family: var(--font-mono); font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.dedup-reason-wrap { margin-bottom: 14px; }
+.dedup-actions { justify-content: flex-end; }
+.btn-dedup-freeze { color: var(--accent-text); background: var(--danger, #d55252); border-color: var(--brd-danger); }
+.btn-dedup-freeze:hover:not(:disabled) { filter: brightness(1.05); }
+.btn-dedup-freeze:disabled { opacity: .6; cursor: not-allowed; }
 .grade-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-.btn-grade-save { color: #fff; background: var(--accent); border-color: var(--accent-strong); }
+.btn-grade-save { color: var(--accent-text); background: var(--accent); border-color: var(--accent-strong); }
 .grade-detail-overlay {
   position: fixed;
   inset: 0;
@@ -902,11 +1042,11 @@
   max-height: calc(100dvh - 40px);
   padding: 25px;
   overflow-y: auto;
-  background: linear-gradient(145deg, rgba(255,255,255,0.96), rgba(250,246,238,0.92));
-  border: 1px solid rgba(255,255,255,0.84);
+  background: var(--card-grad);
+  border: 1px solid var(--brd-white);
   border-top: 3px solid var(--accent);
   border-radius: 20px;
-  box-shadow: inset 0 1px 0 #fff, var(--shadow-lg);
+  box-shadow: inset 0 1px 0 var(--inset-hi), var(--shadow-lg);
   backdrop-filter: blur(26px) saturate(140%);
   -webkit-backdrop-filter: blur(26px) saturate(140%);
 }
@@ -915,16 +1055,16 @@
 .grade-detail-modal.grade-detail-c { border-top-color: var(--warning); }
 .grade-detail-modal.grade-detail-d { border-top-color: var(--danger); }
 .grade-detail-header { display: flex; align-items: center; gap: 12px; margin-bottom: 17px; }
-.grade-detail-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; color: var(--accent-strong); background: var(--accent-soft); border: 1px solid #e6d6c0; border-radius: 12px; font-family: var(--font-mono); font-size: 18px; font-weight: 800; }
-.grade-symbol-a { color: #176e52; background: var(--success-soft); border-color: #d9e4d0; }
-.grade-symbol-b { color: #276b83; background: var(--info-soft); border-color: #dbe4ea; }
-.grade-symbol-c { color: #8c5c17; background: var(--warning-soft); border-color: #eddbb7; }
-.grade-symbol-d { color: #a94444; background: var(--danger-soft); border-color: #f0d6cc; }
+.grade-detail-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; color: var(--accent-strong); background: var(--accent-soft); border: 1px solid var(--brd-13); border-radius: 12px; font-family: var(--font-mono); font-size: 18px; font-weight: 800; }
+.grade-symbol-a { color: var(--tx-ok); background: var(--success-soft); border-color: var(--brd-7); }
+.grade-symbol-b { color: var(--tx-info); background: var(--info-soft); border-color: var(--brd-4); }
+.grade-symbol-c { color: var(--tx-warn); background: var(--warning-soft); border-color: var(--brd-5); }
+.grade-symbol-d { color: var(--tx-danger2); background: var(--danger-soft); border-color: var(--brd-8); }
 .grade-detail-title { color: var(--text-primary); font-size: 17px; line-height: 1.5; font-weight: 750; }
 .grade-detail-body { margin-bottom: 20px; padding: 13px; background: rgba(248,243,235,0.8); border: 1px solid var(--border-color); border-radius: 11px; }
 .grade-detail-desc { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.9; }
 .grade-detail-footer { display: flex; justify-content: flex-end; }
-.grade-detail-footer .btn-cancel { min-height: 36px; padding: 7px 18px; color: var(--text-secondary); background: rgba(255,255,255,0.76); border: 1px solid var(--border-color); border-radius: 9px; font-size: 11px; font-weight: 650; cursor: pointer; }
+.grade-detail-footer .btn-cancel { min-height: 36px; padding: 7px 18px; color: var(--text-secondary); background: var(--surf-trans-m); border: 1px solid var(--border-color); border-radius: 9px; font-size: 11px; font-weight: 650; cursor: pointer; }
 @media (max-width: 900px) {
   .realtime-stats { flex-wrap: wrap; justify-content: flex-start; }
   .realtime-refresh-hint { flex-basis: 100%; }
@@ -938,14 +1078,14 @@
 @media (max-width: 480px) {
   .realtime-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
   .realtime-sep { display: none; }
-  .realtime-item { justify-content: space-between; padding: 7px 9px; background: #fff; border: 1px solid var(--border-color); border-radius: 8px; }
+  .realtime-item { justify-content: space-between; padding: 7px 9px; background: var(--surf-white); border: 1px solid var(--border-color); border-radius: 8px; }
   .realtime-refresh-hint { grid-column: 1 / -1; }
   .grade-options { gap: 6px; }
   .grade-option-btn { padding-inline: 4px; }
   .grade-detail-modal { padding: 20px; border-radius: 17px; }
 }
 </style>
-<script setup>import { ref, reactive, onMounted, watch, nextTick, onUnmounted } from 'vue'
+<script setup>import { ref, reactive, computed, onMounted, onDeactivated, watch, nextTick, onUnmounted } from 'vue'
 import {
   fetchTask,
   fetchEvent,
@@ -966,10 +1106,21 @@ import {
   getExportDownloadUrl,
   fetchInventoryCount,
   fetchRealtimeStats,
-  fetchCheckVersion
+  fetchCheckVersion,
+  fetchTestRequireOptions,
+  saveTestHistory,
+  testHistoryDuplicateCheck
 } from '../api/index.js'
 import { renderQRToCanvas } from '../utils/qrcode.js'
+import PasswordConfirmDialog from './PasswordConfirmDialog.vue'
 import { useAppStatus } from '../utils/useAppStatus.js'
+import { useAutoFlow } from '../composables/useAutoFlow.js'
+import { useAutoPoll } from '../composables/useAutoPoll.js'
+import { useAutoRefresh } from '../composables/useAutoRefresh.js'
+import { useDedup } from '../composables/useDedup.js'
+import { useAutoStopDelivery } from '../composables/useAutoStopDelivery.js'
+import { useTestHistoryPref } from '../composables/useTestHistoryPref.js'
+import { hasRecentAttributionEvent } from '../utils/attribTimeRecheck.js'
 const emit = defineEmits(['error'])
 const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } = useAppStatus()
 // const exceptionOptions = ['正常','iOS16闪退','iOS13/14/16均闪退','需要iOS18以上','地区不支持','硬件版本过低','超过10分钟0上报','越狱检测','其他','验证已解决','测试']
@@ -977,10 +1128,25 @@ const { taskStatus, statusInfo, isTaskFrozen, setTaskStatus, resetTaskStatus } =
 // const frozenReasonOptions = ['需要iOS17以上','需要登陆后使用，无法注册','卡死在加载页进不去','非英语汉语软件，看不懂','网络检测，无法进入','需要订阅后使用','事件机制成因不明','逻辑混乱，无法正常游玩或使用','iOS16闪退','iOS13/14/16均闪退','需要iOS18以上','地区不支持','硬件版本过低','超过10分钟0上报','越狱检测','其他','验证已解决']
 // const frozenRemarkForbidden = ['iOS16闪退','iOS13/14/16均闪退','需要iOS18以上','地区不支持','硬件版本过低','超过10分钟0上报','越狱检测','其他','验证已解决']
 const { exceptionOptions, remarkTemplateOptions, frozenReasonOptions, frozenRemarkForbidden, loadTemplateOptions, preloadAllTemplateOptions } = useTemplateOptions()
+const { autoFlowEnabled } = useAutoFlow()
+const { autoPollEnabled, autoPollInterval, autoPollMaxCount } = useAutoPoll()
+const { pauseAutoRefresh, setPauseAutoRefresh } = useAutoRefresh()
+const { dedupEnabled } = useDedup()
+const { autoStopDelivery } = useAutoStopDelivery()
+const { testHistoryTtl } = useTestHistoryPref()
+// 去重弹窗状态
+const showDedupModal = ref(false)
+const dedupInfo = ref(null)          // { bundleId, count, lastApplyTime, intervalText }
+const dedupReasonText = ref('')       // 选择「冻结不入库」时填写的冻结理由
+const dedupFrozenLoading = ref(false)
+// 轮询运行时状态（与共享配置分开，避免污染跨页持久化）
+const pollActive = ref(false)
+const pollCount = ref(0)
 const currentUserRole = ref(localStorage.getItem('accType') || '')
 const lastReportTime = ref('')
 const recordSubmitted = ref(false)
 const downloadUrl = ref('')
+const flushDialogVisible = ref(false)
 const bundleId = ref('')
 const originalCurrentTargetNum = ref(null)
 const eventResult = ref('')
@@ -1040,7 +1206,24 @@ const showGradeModal = ref(false)
 const gradeSaving = ref(false)
 const gradeMsg = ref('')
 const currentUserName = ref(localStorage.getItem('userName') || '')
-const gradeForm = reactive({ grade: '', remark: '' })
+const gradeForm = reactive({ grade: '', remark: '', customRemark: '' })
+// A/B/C 级「测试要求」数据源（来自 test_require 表），以及"将测试要求写入数据条备注"开关（默认关闭）
+const testRequireOptions = ref([])
+const testRequireLoaded = ref(false)
+const writeRequireToRemark = ref(false)
+const isABCGrade = computed(() => ['A', 'B', 'C'].includes(gradeForm.grade))
+async function loadTestRequireOptions(force = false) {
+  if (testRequireLoaded.value && !force) return
+  try {
+    const json = await fetchTestRequireOptions()
+    if (json.success) {
+      testRequireOptions.value = json.data || []
+      testRequireLoaded.value = true
+    }
+  } catch (e) {
+    console.error('测试要求选项加载失败:', e)
+  }
+}
 const quickExportPolling = ref(false)
 const currentUser = currentUserName
 const showGradeDetailModal = ref(false)
@@ -1087,7 +1270,24 @@ function generateCurrentTimestamp() {
 watch(showGradeModal, (val) => {
   if (val) {
     loadTemplateOptions('冻结理由')
+    writeRequireToRemark.value = false
+    gradeForm.customRemark = ''
+    loadTestRequireOptions()
     gradeRemarkSelect.value = frozenReasonOptions.value.includes(gradeForm.remark) ? gradeForm.remark : ''
+  }
+})
+
+watch(() => gradeForm.grade, (g) => {
+  if (['A', 'B', 'C'].includes(g)) {
+    loadTestRequireOptions()
+    // A/B/C 的下拉仍只允许选已录入的测试要求内容，非列表值清空避免误带自由文本；
+    // 自定义内容走独立的 customRemark 文本框，不受此约束
+    if (gradeForm.remark && !testRequireOptions.value.includes(gradeForm.remark)) {
+      gradeForm.remark = ''
+    }
+  } else {
+    writeRequireToRemark.value = false
+    gradeForm.customRemark = ''
   }
 })
 
@@ -1118,15 +1318,15 @@ function toStorageDate(isoDate) {
 
 function comfirm(){
   if(isSubmit===false&&downloadUrl.value!==null){
-    let com=confirm("请确认是否已入库该条测试数据,刷新会导致数据丢失！")
-    if(com){
-      fetchData()
-    }else{
-      return
-    }
+    flushDialogVisible.value = true
   }else{
     fetchData()
   }
+}
+
+function onFlushConfirmed(){
+  flushDialogVisible.value = false
+  fetchData()
 }
 
 async function fetchData() {
@@ -1159,10 +1359,11 @@ async function fetchData() {
       originalCurrentTargetNum.value = json.data.currentTargetNum ?? null
       setTaskStatus(json.data.status)
       isSubmit=false;
-      if(originalCurrentTargetNum.value<=1||originalCurrentTargetNum.value===0){
-        alert("初始originalCurrentTargetNum数小于等于1或等于0，后续测试期间可能会没有归因，请注意")
-      }
       loadGradeInfo(bundleId.value)
+      // 去重校验（开启时）：入库前比对测试历史，命中则弹窗让用户决定 重测/刷掉/冻结不入库
+      if (dedupEnabled.value && bundleId.value) {
+        await checkDuplicateBeforeProcess()
+      }
     } else {
       showRetestModal.value = true
     }
@@ -1347,7 +1548,15 @@ async function queryEvent() {
           newCurrentTargetNum.value = newCurrent
           form.exception_type = '正常'
         } else {
-          eventResult.value = 'no_event'
+          // currentTargetNum 未变化本应判为“无事件”，但若四个归因接口存在 createTime
+          // 与本机时间误差一小时以内的记录，说明是刚产生的事件，改判为“有事件 · 正常”
+          if (hasRecentAttributionEvent(attrResults)) {
+            eventResult.value = 'has_event'
+            newCurrentTargetNum.value = newCurrent
+            form.exception_type = '正常'
+          } else {
+            eventResult.value = 'no_event'
+          }
         }
       } else {
         newCurrentTargetNum.value = newCurrent
@@ -1440,8 +1649,20 @@ function resetState() {
   stopDeliveryMsg.value = ''
   resetTaskStatus()
   versionForm.appId = ''; versionForm.bundleId = ''; versionForm.checkVersion = ''
-  gradeForm.grade = ''; gradeForm.remark = ''
+  gradeForm.grade = ''; gradeForm.remark = ''; gradeForm.customRemark = ''
   gradeRemarkSelect.value = ''
+  writeRequireToRemark.value = false
+  // 去重弹窗状态：切任务时一并收干净，避免上一条重复提示残留
+  showDedupModal.value = false
+  dedupInfo.value = null
+  dedupReasonText.value = ''
+  dedupFrozenLoading.value = false
+  // 轮询自动入库：切任务/刷新时清干净，防止定时器与评级等待态残留
+  if (pollTickTimer) { clearTimeout(pollTickTimer); pollTickTimer = null }
+  pollActive.value = false
+  pollCount.value = 0
+  pollRemain = 0
+  pollAwaitGrade = false
 }
 
 function generateSubmissionId() {
@@ -1501,6 +1722,7 @@ async function doFrozen() {
       frozenDone.value = true
       frozenMsg.value = v2Msg || '冻结成功'
       isFrozen.value = ',已冻结'
+      autoFlowDone = false   // 本次冻结成功后，允许自动评级入库执行一次
     } else {
       frozenMsg.value = '冻结失败' + (v2Msg ? '：' + v2Msg : '')
     }
@@ -1540,7 +1762,232 @@ watch(frozenDone, (val) => {
   }, STATUS_CHECK_DELAY)
 })
 
-async function saveToMySQL() {
+// ===== 入库后是否自动刷新下一条（AutoMode 页面顶部可切换） =====
+// 抽出成一个小工具，供轮询命中事件、评级弹窗后自动入库、冻结自动化三处链路复用；
+// pauseAutoRefresh=true 时仅显示提示文案、不排定 fetchData，用户可继续手动点"刷新数据"。
+function scheduleNextFetch({ msgRef, okText, pausedText, delay = 1000 }) {
+  if (pauseAutoRefresh.value) {
+    if (msgRef && pausedText) msgRef.value = pausedText
+    return
+  }
+  if (msgRef && okText) msgRef.value = okText
+  setTimeout(() => { fetchData() }, delay)
+}
+
+// ===== 冻结后自动化：自动评级(D) + 自动入库 =====
+// 防重入标志：每次冻结成功后由 doFrozen 重置为 false，此处执行后置 true，确保同一次冻结只跑一遍
+let autoFlowDone = false
+
+async function runAutoFlow() {
+  if (autoFlowDone) return
+  if (!bundleId.value) return
+  autoFlowDone = true
+  // 若轮询正在进行，先停掉，避免冻结自动化与轮询同时触发 fetchData 造成任务被拉两次
+  if (pollActive.value) stopPolling('检测到应用被冻结，轮询已让位给「冻结 → 评级 → 入库 → 刷新」自动化')
+  const reason = (frozenReasonText.value.trim() || frozenReasonSelect.value || '').trim()
+
+  // —— 第 1 步：评级 ——
+  // 先看应用当前有没有评级：已有 D → 跳过；无评级 / A / B / C → 统一设为 D，测试要求与冻结理由一致
+  try {
+    await loadGradeInfo(bundleId.value)
+  } catch (e) {
+    console.warn('自动评级前查询评级失败：', e.message)
+  }
+  const curGrade = gradeData.value && gradeData.value.grade
+  if (curGrade === 'D') {
+    frozenMsg.value = '冻结成功：已有 D 评级，跳过评级，正在自动入库…'
+  } else {
+    try {
+      const gjson = await saveAppGrade(bundleId.value, 'D', currentUserName.value, reason)
+      if (gjson && gjson.success) {
+        // 同步组件内的评级展示（参照 submitGrade 成功分支）
+        gradeData.value = { grade: 'D', recorder: currentUserName.value, remark: reason }
+        bundleIdAlreadyGraded.value = true
+        frozenMsg.value = '冻结成功：已自动评级 D，正在入库…'
+      } else {
+        frozenMsg.value = '自动评级失败：' + ((gjson && (gjson.message || gjson.resultMsg)) || '未知错误') + '，仍继续入库'
+      }
+    } catch (e) {
+      frozenMsg.value = '自动评级异常：' + e.message + '，仍继续入库'
+    }
+  }
+
+  // —— 第 2 步：入库 ——
+  // 异常类型：冻结理由若在「异常类型」列表中则直接选用，否则一律选「其他」
+  if (!recordSubmitted.value) {
+    try {
+      await loadTemplateOptions('异常类型')
+      form.exception_type = exceptionOptions.value.includes(reason) ? reason : '其他'
+      await saveToMySQL({ silent: true })
+      if (recordSubmitted.value) {
+        // —— 第 3 步：自动刷新下一条（可被"暂停自动刷新"开关拦截） ——
+        scheduleNextFetch({
+          msgRef: frozenMsg,
+          okText: '冻结后自动评级并入库完成（异常类型：' + form.exception_type + '），1 秒后自动刷新下一条任务…',
+          pausedText: '冻结后自动评级并入库完成（异常类型：' + form.exception_type + '）。已暂停自动刷新，请手动点击"刷新数据"拉取下一条任务'
+        })
+      } else {
+        emit('error', '自动入库未完成，请手动检查后重试')
+      }
+    } catch (e) {
+      emit('error', '自动入库异常：' + e.message)
+    }
+  } else {
+    // recordSubmitted 已为 true（例如手动已经点过入库按钮）：仅补上自动刷新
+    scheduleNextFetch({
+      msgRef: frozenMsg,
+      okText: '入库已完成，1 秒后自动刷新下一条任务…',
+      pausedText: '入库已完成。已暂停自动刷新，请手动点击"刷新数据"拉取下一条任务'
+    })
+  }
+}
+
+// 触发时机：应用状态被确认为「已冻结」(status=-1) 时执行。
+// 守卫：① 自动化开关开启；② 必须是本次会话亲自点击冻结成功(frozenDone)，
+//        避免"进入页面时应用本就已冻结"造成误触发。
+watch(isTaskFrozen, (frozen) => {
+  if (!frozen) return
+  if (!autoFlowEnabled.value) return
+  if (!frozenDone.value) return
+  runAutoFlow()
+})
+
+// ===== 测试历史：入库成功后写一条（每人 200 条 / 每条独立 TTL），字段与落库 MySQL 一致 =====
+async function recordToTestHistory(remark, recordData) {
+  try {
+    const payload = {
+      URL: downloadUrl.value,
+      bundleId: bundleId.value,
+      ascribe: (attributions.value || []).join(';'),
+      event_number: newCurrentTargetNum.value,
+      exception_type: form.exception_type.trim(),
+      record_data: recordData || form.record_data,
+      recorder: form.recorder || currentUserName.value,
+      remark: remark || '',
+      applyTime: applyTime.value || '',
+      ttlSeconds: testHistoryTtl.value
+    }
+    await saveTestHistory(payload)
+  } catch (e) {
+    // 测试历史写入失败绝不能阻断主流程，仅静默告警
+    console.warn('写入测试历史失败：', e.message)
+  }
+}
+
+// ===== 去重：入库前比对测试历史，命中则弹窗由用户决策（仅 AutoMode + 开启去重开关时生效） =====
+async function checkDuplicateBeforeProcess() {
+  if (!bundleId.value) return
+  try {
+    const json = await testHistoryDuplicateCheck(bundleId.value)
+    if (json && json.success && json.data && json.data.duplicate) {
+      const d = json.data
+      dedupInfo.value = {
+        bundleId: (d.entry && d.entry.bundleId) || bundleId.value,
+        count: d.count ?? 1,
+        lastApplyTime: d.lastApplyTime || (d.entry && d.entry.applyTime) || '',
+        lastCreateTime: d.lastCreateTime || '',
+        intervalText: d.intervalText || formatDedupInterval(d.lastCreateTime),
+        downloadUrl: downloadUrl.value
+      }
+      dedupReasonText.value = ''
+      showDedupModal.value = true
+    }
+  } catch (e) {
+    console.warn('去重校验失败：', e.message)
+  }
+}
+
+// 依据上次写入时间(createTime ms)计算"距今间隔"文案，兜底用（后端若返回 intervalText 则优先使用）
+function formatDedupInterval(createTimeMs) {
+  const ts = Number(createTimeMs)
+  if (!ts) return '-'
+  const diff = Date.now() - ts
+  if (diff < 0) return '刚刚'
+  const min = Math.floor(diff / 60000)
+  if (min < 1) return '1 分钟内'
+  if (min < 60) return min + ' 分钟前'
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return hr + ' 小时' + (min % 60 ? ' ' + (min % 60) + ' 分钟前' : '前')
+  const day = Math.floor(hr / 24)
+  return day + ' 天' + (hr % 24 ? ' ' + (hr % 24) + ' 小时前' : '前')
+}
+
+function onDedupRetest() {
+  // 重新测试：关闭弹窗，保留当前任务继续正常流程（不改变已加载的数据）
+  showDedupModal.value = false
+  dedupInfo.value = null
+  dedupReasonText.value = ''
+}
+
+function onDedupDiscard() {
+  // 刷掉：不入库、不需要密码，直接拉取下一条任务
+  showDedupModal.value = false
+  dedupInfo.value = null
+  dedupReasonText.value = ''
+  fetchData()
+}
+
+async function onDedupFreezeNoInsert() {
+  const reason = dedupReasonText.value.trim()
+  if (!reason) { emit('error', '「冻结不入库」需要先填写冻结理由'); return }
+  if (!taskId.value) { emit('error', '当前任务缺少 taskId，无法冻结'); return }
+  dedupFrozenLoading.value = true
+  // 提前阻断后续自动入库链：标记本次已"处理完成"，runAutoFlow / 手动入库都不会再 insert
+  recordSubmitted.value = true
+  autoFlowDone = true
+  try {
+    const frozenJson = await uploadFrozenV2({
+      bundleId: bundleId.value,
+      id: Number(taskId.value),
+      remark: reason
+    })
+    if (frozenJson && frozenJson.success) {
+      frozenDone.value = true
+      isFrozen.value = ',已冻结'
+      frozenMsg.value = '去重冻结成功（未入库）'
+      // 评级 D（与冻结理由一致），失败不阻断刷新
+      try {
+        await loadGradeInfo(bundleId.value)
+        const curGrade = gradeData.value && gradeData.value.grade
+        if (curGrade !== 'D') {
+          const gjson = await saveAppGrade(bundleId.value, 'D', currentUserName.value, reason)
+          if (gjson && gjson.success) {
+            gradeData.value = { grade: 'D', recorder: currentUserName.value, remark: reason }
+            bundleIdAlreadyGraded.value = true
+          }
+        } else {
+          bundleIdAlreadyGraded.value = true
+        }
+      } catch (e) {
+        console.warn('去重冻结后评级 D 失败：', e.message)
+      }
+      showDedupModal.value = false
+      dedupInfo.value = null
+      dedupReasonText.value = ''
+      // 直接刷新下一条（跳过入库，尊重"暂停自动刷新"门控）
+      scheduleNextFetch({
+        msgRef: frozenMsg,
+        okText: '已冻结并评级 D（去重·未入库），1 秒后自动刷新下一条…',
+        pausedText: '已冻结并评级 D（去重·未入库）。已暂停自动刷新，请手动点击"刷新数据"拉取下一条任务'
+      })
+    } else {
+      // 冻结失败：解除阻断，允许用户重试
+      recordSubmitted.value = false
+      autoFlowDone = false
+      emit('error', '冻结失败：' + ((frozenJson && (frozenJson.message || frozenJson.resultMsg)) || '未知错误'))
+    }
+  } catch (e) {
+    recordSubmitted.value = false
+    autoFlowDone = false
+    emit('error', '冻结请求失败：' + e.message)
+  } finally {
+    dedupFrozenLoading.value = false
+  }
+}
+
+async function saveToMySQL(opts) {
+  // 自动化流程以 { silent: true } 调用时抑制阻塞式 alert；手动入库不受影响
+  const silent = !!(opts && opts.silent === true)
   // Deleted:emit('record-saved')
   if (recordSubmitted.value) return
   if (!form.exception_type.trim()) { emit('error', '请选择异常类型'); return }
@@ -1549,17 +1996,28 @@ async function saveToMySQL() {
   try {
     if (newCurrentTargetNum.value === 0 || newCurrentTargetNum.value === null) {
       attributions.value = []
-      alert('无新增事件token，即使原本的token有归因，也不会被设置在字段内')
+      if (!silent) alert('无新增事件token，即使原本的token有归因，也不会被设置在字段内')
     }
     let finalRemark = ''
     if (eventResult.value === 'no_event') {
       const frozenVal = frozenReasonText.value.trim()
       const forbidden = frozenRemarkForbidden.value || []
-      if (!forbidden.includes(frozenVal)) {
+      // Bug 修复：只要冻结理由「包含」任一屏蔽词（子串匹配）就不写入备注，
+      // 旧逻辑 forbidden.includes(frozenVal) 只在整条完全等于某屏蔽词时才拦截，含屏蔽词的自定义理由会被漏写进备注。
+      const hitForbidden = forbidden.some(w => w && frozenVal.includes(w))
+      if (frozenVal && !hitForbidden) {
         finalRemark = frozenVal
       }
     } else {
       finalRemark = form.remark.trim()
+    }
+    // 评级弹窗开启"将测试要求写入数据条备注"时（仅 A/B/C 生效）：用生效测试要求覆盖记录备注
+    // 生效值：A/B/C 优先取自定义文本框 customRemark，其次取下拉 remark
+    const effGradeRemark = isABCGrade.value
+        ? (gradeForm.customRemark.trim() || gradeForm.remark.trim())
+        : gradeForm.remark.trim()
+    if (writeRequireToRemark.value && isABCGrade.value && effGradeRemark) {
+      finalRemark = effGradeRemark
     }
     if (isFrozen.value) {
       finalRemark += isFrozen.value
@@ -1576,6 +2034,29 @@ async function saveToMySQL() {
         : form.record_data.includes('/')
             ? form.record_data
             : toStorageDate(form.record_data)
+
+    // ===== 自动停止二次下发（仅 AutoMode 自动化入库链 silent=true 生效）=====
+    // 开启该设置且检测到版本不一致时，先自动点掉「停止二次下发」，点成功才继续入库；失败则中止本次自动入库。
+    if (silent && autoStopDelivery.value && versionMismatch.value) {
+      const svAppId = versionForm.appId || appId.value
+      const svCheck = checkVerion.value || versionForm.checkVersion
+      if (!svAppId || !svCheck) {
+        emit('error', '版本不一致需先停止二次下发，但缺少 appId/待校验版本，已中止自动入库')
+        return
+      }
+      try {
+        const sjson = await stopSecondDelivery(svAppId, svCheck)
+        if (!sjson || !sjson.success) {
+          emit('error', '自动停止二次下发失败，已中止入库：' + ((sjson && sjson.message) || '未知错误'))
+          return
+        }
+        versionMismatch.value = false
+        stopDeliveryMsg.value = '已自动停止二次下发，继续入库'
+      } catch (e) {
+        emit('error', '自动停止二次下发异常，已中止入库：' + e.message)
+        return
+      }
+    }
 
     const json = await insertRecord({
       URL: downloadUrl.value,
@@ -1595,6 +2076,8 @@ async function saveToMySQL() {
       recordSubmitted.value = true
       isSubmit = true
       emit('record-saved')
+      // 入库成功 → 写一条测试历史（每人 200 条 / 每条独立 TTL），字段与落库 MySQL 数据条目一致
+      recordToTestHistory(finalRemark, finalRecordData)
     } else {
       emit('error', json.message || '入库失败')
     }
@@ -1635,6 +2118,114 @@ function cancelTimer() {
   timerMsg.value = ''
 }
 
+// ===== 轮询自动入库 =====
+// 与"一次性倒计时"互斥：Setting 的 autoPollEnabled 为 true 时启用轮询逻辑
+let pollTickTimer = null
+let pollRemain = 0
+let pollAwaitGrade = false
+
+function startPolling() {
+  if (pollActive.value) return
+  if (!bundleId.value) { emit('error', '当前无 bundleId，无法启动轮询'); return }
+  if (!autoPollInterval.value || autoPollInterval.value < 1) { emit('error', '轮询间隔无效'); return }
+  if (!autoPollMaxCount.value || autoPollMaxCount.value < 1) { emit('error', '最大轮询次数无效'); return }
+  emit('error', '')
+  // 轮询启动前把一次性倒计时收掉，避免二者抢用 timerCountdown/timerMsg
+  if (timerInterval) { clearInterval(timerInterval); timerInterval = null }
+  pollActive.value = true
+  pollCount.value = 0
+  beginNextPollTick()
+}
+
+function beginNextPollTick() {
+  if (!pollActive.value) return
+  pollCount.value++
+  pollRemain = autoPollInterval.value
+  timerCountdown.value = pollRemain
+  timerMsg.value = `轮询第 ${pollCount.value}/${autoPollMaxCount.value} 次：${pollRemain}s 后查询事件…`
+  scheduleTickDown()
+}
+
+function scheduleTickDown() {
+  if (!pollActive.value) return
+  pollTickTimer = setTimeout(async () => {
+    pollTickTimer = null
+    if (!pollActive.value) return
+    pollRemain--
+    timerCountdown.value = pollRemain
+    if (pollRemain <= 0) {
+      await runPollTick()
+    } else {
+      timerMsg.value = `轮询第 ${pollCount.value}/${autoPollMaxCount.value} 次：${pollRemain}s 后查询事件…`
+      scheduleTickDown()
+    }
+  }, 1000)
+}
+
+async function runPollTick() {
+  if (!pollActive.value) return
+  timerMsg.value = `轮询第 ${pollCount.value}/${autoPollMaxCount.value} 次：正在查询事件…`
+  await queryEvent()
+  if (!pollActive.value) return
+  if (eventResult.value === 'has_event') {
+    await handlePollingHasEvent()
+    return
+  }
+  if (pollCount.value >= autoPollMaxCount.value) {
+    stopPolling(`轮询结束：已达最大次数 ${autoPollMaxCount.value}，仍未发现事件`)
+    return
+  }
+  beginNextPollTick()
+}
+
+async function handlePollingHasEvent() {
+  stopPolling('')
+  // 拉取最新评级（fetchData 时已 loadGradeInfo，这里再 await 一次保证不是陈旧数据）
+  try { await loadGradeInfo(bundleId.value) } catch (e) { console.warn('轮询评级查询失败：', e.message) }
+  const g = gradeData.value && gradeData.value.grade
+  if (g && g !== 'D') {
+    timerMsg.value = '轮询命中事件，已有 ' + g + ' 评级，正在自动入库…'
+    // queryEvent has_event 分支已把 exception_type 设为"正常"，此处兜底
+    if (!form.exception_type) form.exception_type = '正常'
+    await saveToMySQL({ silent: true })
+    if (recordSubmitted.value) {
+      scheduleNextFetch({
+        msgRef: timerMsg,
+        okText: '已自动入库，1 秒后刷新下一条任务…',
+        pausedText: '已自动入库。已暂停自动刷新，请手动点击"刷新数据"拉取下一条任务'
+      })
+    } else {
+      emit('error', '自动入库未完成，请手动确认后重试')
+    }
+  } else {
+    // 无评级 或 评级为 D → 弹出评级窗；submitGrade 挂钩在成功后自动入库并刷新下一条
+    pollAwaitGrade = true
+    gradeForm.grade = ''
+    gradeForm.remark = ''
+    gradeRemarkSelect.value = ''
+    showGradeModal.value = true
+    timerMsg.value = (g === 'D' ? '当前评级为 D，' : '应用尚未评级，') + '请在弹窗中完成评级，系统将自动入库并刷新下一条任务'
+  }
+}
+
+function stopPolling(msg) {
+  pollActive.value = false
+  if (pollTickTimer) { clearTimeout(pollTickTimer); pollTickTimer = null }
+  pollRemain = 0
+  timerCountdown.value = 0
+  if (msg) timerMsg.value = msg
+}
+
+function cancelGradeModal() {
+  showGradeModal.value = false
+  gradeMsg.value = ''
+  if (pollAwaitGrade) {
+    pollAwaitGrade = false
+    timerMsg.value = '已取消评级，本轮轮询中止'
+    emit('error', '已取消评级，请手动处理该应用')
+  }
+}
+
 async function loadGradeInfo(bundleId) {
   if (!bundleId) return
   gradeLoading.value = true
@@ -1665,18 +2256,41 @@ async function submitGrade() {
   }
   gradeSaving.value = true
   gradeMsg.value = ''
+  const effectiveRemark = isABCGrade.value
+      ? (gradeForm.customRemark.trim() || gradeForm.remark.trim())
+      : gradeForm.remark.trim()
   try {
     const json = await saveAppGrade(
         bundleId.value,
         gradeForm.grade,
         currentUserName.value,
-        gradeForm.remark.trim()
+        effectiveRemark
     )
     if (json.success) {
       gradeMsg.value = '✅ ' + (json.message || '评级保存成功')
-      gradeData.value = { grade: gradeForm.grade, recorder: currentUserName.value, remark: gradeForm.remark.trim() }
+      gradeData.value = { grade: gradeForm.grade, recorder: currentUserName.value, remark: effectiveRemark }
       bundleIdAlreadyGraded.value = true
-      setTimeout(() => { showGradeModal.value = false; gradeMsg.value = '' }, 1500)
+      // 若本次评级来自"轮询命中事件"链路，弹窗关闭后立即自动入库并 1s 后拉下一条
+      const fromPolling = pollAwaitGrade
+      setTimeout(async () => {
+        showGradeModal.value = false
+        gradeMsg.value = ''
+        if (fromPolling) {
+          pollAwaitGrade = false
+          timerMsg.value = '评级完成，正在自动入库…'
+          if (!form.exception_type) form.exception_type = '正常'
+          await saveToMySQL({ silent: true })
+          if (recordSubmitted.value) {
+            scheduleNextFetch({
+              msgRef: timerMsg,
+              okText: '已自动入库，1 秒后刷新下一条任务…',
+              pausedText: '已自动入库。已暂停自动刷新，请手动点击"刷新数据"拉取下一条任务'
+            })
+          } else {
+            emit('error', '评级已保存，但自动入库未完成，请手动确认')
+          }
+        }
+      }, 1500)
     } else {
       gradeMsg.value = '❌ ' + (json.message || '评级保存失败')
     }
@@ -1783,6 +2397,23 @@ onUnmounted(() => {
   stopRealtimeRefresh()
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
   if (statusCheckTimer) { clearTimeout(statusCheckTimer); statusCheckTimer = null }
+  if (pollTickTimer) { clearTimeout(pollTickTimer); pollTickTimer = null }
+  pollActive.value = false
+  pollAwaitGrade = false
+})
+
+// keep-alive 切走：轮询和评级等待都要停掉，避免后台悄悄入库或残留弹窗状态
+onDeactivated(() => {
+  if (pollActive.value) stopPolling('已切换到其它页面，轮询自动停止')
+  else if (pollTickTimer) { clearTimeout(pollTickTimer); pollTickTimer = null }
+  pollAwaitGrade = false
+})
+
+// 用户在 Setting 里关闭"轮询自动入库"时，正在跑的轮询需要收尾
+watch(autoPollEnabled, (val) => {
+  if (!val && pollActive.value) {
+    stopPolling('轮询自动入库已在设置中关闭，轮询停止')
+  }
 })
 
 onMounted(() => {
