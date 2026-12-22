@@ -8,7 +8,7 @@
           </span>
           <span class="brand-copy">
             <span class="brand-name">DataEye</span>
-            <span class="brand-product">TDM 测试平台</span>
+            <span class="brand-product">TDM CONSOLE</span>
           </span>
         </div>
         <button class="sidebar-toggle" @click="sidebarCollapsed = !sidebarCollapsed" :aria-label="sidebarCollapsed ? '展开导航' : '收起导航'">
@@ -1457,3 +1457,4 @@ button:disabled, .btn-refresh:disabled, .btn-event:disabled, .btn-save:disabled,
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 </style>
+
