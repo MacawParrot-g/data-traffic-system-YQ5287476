@@ -139,23 +139,26 @@ pipeline {
                                                 }
 
                 echo ">>> 部署范围: [${params.DEPLOY_SCOPE}]..."
-                dir("${DEPLOY_DIR}") {
-                    sh """
-                        rm -rf persistent-data/nginx-logs/*
+                // 注意：这里不要用 dir("${DEPLOY_DIR}")，否则 durable-task 会在 ${DEPLOY_DIR}
+                // 同级（即 /opt）创建 ${DEPLOY_DIR}@tmp 控制目录，而 /opt 属 root，jenkins(uid1000)
+                // 无写权限 → AccessDeniedException。改为在 sh 内部 cd，控制目录留在 workspace 下。
+                sh """
+                    set -e
+                    cd ${DEPLOY_DIR}
+                    rm -rf persistent-data/nginx-logs/*
 
-                        # 先销毁旧容器，确保环境变量和镜像更新生效
-                        docker compose -f ${COMPOSE_FILE} down
+                    # 先销毁旧容器，确保环境变量和镜像更新生效
+                    docker compose -f ${COMPOSE_FILE} down
 
-                        if [ "${params.DEPLOY_SCOPE}" = "frontend" ] || [ "${params.DEPLOY_SCOPE}" = "all" ]; then
-                            docker compose -f ${COMPOSE_FILE} up -d --build
-                        fi
-                        
-                        # 如果以后需要单独部署后端，可以取消下面的注释
-                        # if [ "${params.DEPLOY_SCOPE}" = "backend" ]; then
-                        #     docker compose -f ${COMPOSE_FILE} up -d --build --no-deps backend
-                        # fi
-                    """
-                }
+                    if [ "${params.DEPLOY_SCOPE}" = "frontend" ] || [ "${params.DEPLOY_SCOPE}" = "all" ]; then
+                        docker compose -f ${COMPOSE_FILE} up -d --build
+                    fi
+
+                    # 如果以后需要单独部署后端，可以取消下面的注释
+                    # if [ "${params.DEPLOY_SCOPE}" = "backend" ]; then
+                    #     docker compose -f ${COMPOSE_FILE} up -d --build --no-deps backend
+                    # fi
+                """
 
                 echo '>>> 部署完成！'
             }
