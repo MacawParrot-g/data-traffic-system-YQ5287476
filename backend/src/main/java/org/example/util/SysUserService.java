@@ -177,6 +177,7 @@ import org.example.annotation.SensitiveLog;
 import org.example.common.Result;
 import org.example.entity.SysUser;
 import org.example.mapper.SysUserMapper;
+import org.example.service.LoginTokenService;
 import org.example.service.UserManageService;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -192,20 +193,21 @@ public class SysUserService {
     private SysUserMapper sysUserMapper;
     private RedisTemplate<String, Object> kickRedisTemplate;
     private UserManageService userManageService;
+    private LoginTokenService loginTokenService;
     private BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private static final String CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String AUTH_TOKEN_PREFIX = "auth:token:";
     private static final String AUTH_UID_PREFIX = "auth:uid:";
-    private static final int MAX_SESSIONS_PER_USER = 5;
-    private static final long AUTH_TOKEN_TTL_DAYS = 30;
 
     public SysUserService(SysUserMapper sysUserMapper,
                           RedisTemplate<String, Object> kickRedisTemplate,
-                          UserManageService userManageService) {
+                          UserManageService userManageService,
+                          LoginTokenService loginTokenService) {
         this.sysUserMapper = sysUserMapper;
         this.kickRedisTemplate = kickRedisTemplate;
         this.userManageService = userManageService;
+        this.loginTokenService = loginTokenService;
     }
     @SensitiveLog(maskParams = {"pwd", "password", "newPwd"})
     public Result login(String uid, String rawPwd, HttpServletRequest request, HttpServletResponse response) {
@@ -219,34 +221,13 @@ public class SysUserService {
         }
         SysUser user = sysUserMapper.findByUid(uid.trim());
         if (user == null) {
-            return Result.fail("账号不存在");
+            return Result.fail("账号错误或不存在");
         }
         if (!passwordEncoder.matches(rawPwd, user.getPwd())) {
             return Result.fail("密码错误");
         }
-        String token = UUID.randomUUID().toString().replace("-", "");
-        Map<String, String> sessionData = new HashMap<>();
-        sessionData.put("uid", user.getUid());
-        sessionData.put("name", user.getName());
-        sessionData.put("type", user.getType());
-        kickRedisTemplate.opsForHash().putAll(AUTH_TOKEN_PREFIX + token, sessionData);
-        kickRedisTemplate.expire(AUTH_TOKEN_PREFIX + token, AUTH_TOKEN_TTL_DAYS, TimeUnit.DAYS);
-        String uidKey = AUTH_UID_PREFIX + user.getUid();
-        kickRedisTemplate.opsForList().leftPush(uidKey, token);
-        kickRedisTemplate.opsForList().trim(uidKey, 0, MAX_SESSIONS_PER_USER - 1);
-        Long tokenCount = kickRedisTemplate.opsForList().size(uidKey);
-        if (tokenCount != null && tokenCount > MAX_SESSIONS_PER_USER) {
-            String oldest = (String) kickRedisTemplate.opsForList().rightPop(uidKey);
-            if (oldest != null) {
-                kickRedisTemplate.delete(AUTH_TOKEN_PREFIX + oldest);
-            }
-        }
-        kickRedisTemplate.expire(uidKey, AUTH_TOKEN_TTL_DAYS, TimeUnit.DAYS);
-        Cookie cookie = new Cookie("AUTH_TOKEN", token);
-        cookie.setHttpOnly(true);
-        cookie.setPath("/");
-        cookie.setMaxAge((int) (AUTH_TOKEN_TTL_DAYS * 24 * 60 * 60));
-        response.addCookie(cookie);
+        // 令牌签发（默认 TTL、最多 5 个会话、超出淘汰最旧令牌、HttpOnly Cookie）统一由登录令牌服务处理
+        loginTokenService.createLoginToken(user.getUid(), user.getName(), user.getType(), request, response);
         Map<String, Object> data = new HashMap<>();
         data.put("uid", user.getUid());
         data.put("name", user.getName());

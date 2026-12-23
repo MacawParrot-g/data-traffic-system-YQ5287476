@@ -31,16 +31,6 @@
         </button>
       </nav>
 
-      <div class="sidebar-stats">
-        <div class="stat-card">
-          <div class="stat-card-topline">
-            <span class="stat-label">今日入库</span>
-            <span class="stat-live"><i></i>LIVE</span>
-          </div>
-          <div class="stat-value">{{ todayCount }} <span class="stat-unit">条记录</span></div>
-          <div class="stat-track"><span></span></div>
-        </div>
-      </div>
 
       <div class="sidebar-footer">
         <div class="sidebar-user">
@@ -78,7 +68,7 @@
       <div class="content-area" ref="contentAreaRef">
         <Transition name="tdm-view" mode="out-in">
           <keep-alive>
-            <component :is="currentComponent" @error="setError" @record-saved="fetchTodayCount" />
+            <component :is="currentComponent" @error="setError" @record-saved="fetchTodayCount" @session-cleared="handleSessionCleared" />
           </keep-alive>
         </Transition>
       </div>
@@ -141,7 +131,7 @@
         <div class="login-heading">
           <span class="login-kicker">SECURE ACCESS</span>
           <h1>广告事件归因 TDM 系统</h1>
-          <div class="login-subtitle">测试服 · 内部工作台</div>
+          <div class="login-subtitle">测试服</div>
         </div>
         <div class="login-form">
           <div class="login-field">
@@ -190,6 +180,7 @@ import UrlPreviewPanel from "./components/UrlPreviewPanel.vue";
 import Setting from "./components/Setting.vue";
 import TestHistory from "./components/TestHistory.vue";
 import { useTheme } from './composables/useTheme.js'
+import { startTokenKeepAlive, stopTokenKeepAlive, markTokenKeepAliveToday, resetTokenKeepAliveMarker } from './composables/useTokenKeepAlive.js'
 import { createAutoAnimator } from './utils/autoAnimate.js'
 
 
@@ -372,6 +363,7 @@ onMounted(async () => {
       displayName.value = json.data.data.name || ''
       localStorage.setItem('userName', json.data.data.name || '')
       localStorage.setItem('accType', json.data.data.type || 'USER')
+      startTokenKeepAlive()
       startBellPolling()
     }
   } catch (e) {
@@ -424,6 +416,8 @@ async function doLogin() {
       displayName.value = data.name
       loggedIn.value = true
       mode.value = 'auto'
+      markTokenKeepAliveToday()
+      startTokenKeepAlive()
       startBellPolling()
     } else {
       loginError.value = json.message || '登录失败'
@@ -450,6 +444,8 @@ async function doLogout() {
     await authLogout()
   } catch (e) { /* silent */ }
   finally {
+    stopTokenKeepAlive()
+    resetTokenKeepAliveMarker()
     localStorage.removeItem('userName')
     localStorage.removeItem('accType')
     loggedIn.value = false
@@ -464,6 +460,38 @@ async function doLogout() {
     stopBellPolling()
   }
 }
+
+// 登录令牌被清空 / 会话在保活时被发现已失效：统一回到登录页
+function handleSessionCleared(msg) {
+  stopTokenKeepAlive()
+  resetTokenKeepAliveMarker()
+  localStorage.removeItem('userName')
+  localStorage.removeItem('accType')
+  loggedIn.value = false
+  accType.value = 'USER'
+  displayName.value = ''
+  loginUid.value = ''
+  loginPwd.value = ''
+  loginError.value = typeof msg === 'string' && msg ? msg : '登录状态已失效，请重新登录'
+  mode.value = 'auto'
+  loggingOut.value = false
+  notifCount.value = 0
+  stopBellPolling()
+}
+
+function handleSessionExpiredEvent(e) {
+  if (!loggedIn.value) return
+  handleSessionCleared(e && e.detail && e.detail.message)
+}
+
+onMounted(() => {
+  window.addEventListener('tdm-session-expired', handleSessionExpiredEvent)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('tdm-session-expired', handleSessionExpiredEvent)
+  stopTokenKeepAlive()
+})
 
 function setError(msg) { errorMsg.value = msg }
 

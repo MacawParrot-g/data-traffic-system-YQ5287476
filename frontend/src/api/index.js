@@ -154,6 +154,35 @@ export function verifyPassword(pwd) {
     }, 10000).then(safeJson)
 }
 
+// ===== 登录设置：登录令牌管理 =====
+export function fetchTokenSettings() {
+    return fetchWithTimeout('/api/auth/token/settings', {}, 10000).then(safeJson)
+}
+
+export function updateDefaultTokenTtl(ttlSeconds) {
+    return fetchWithTimeout('/api/auth/token/default-ttl', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ttlSeconds })
+    }, 10000).then(safeJson)
+}
+
+export function updateTokenTtl(jti, ttlSeconds) {
+    return fetchWithTimeout('/api/auth/token/' + encodeURIComponent(jti) + '/ttl', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ttlSeconds })
+    }, 10000).then(safeJson)
+}
+
+export function keepAliveToken() {
+    return fetchWithTimeout('/api/auth/token/keepalive', { method: 'POST' }, 10000).then(safeJson)
+}
+
+export function clearAllLoginTokens() {
+    return fetchWithTimeout('/api/auth/token/all', { method: 'DELETE' }, 10000).then(safeJson)
+}
+
 export function createUser(name, pwd, type) {
     return fetchWithTimeout('/api/auth/user/create', {
         method: 'POST',
