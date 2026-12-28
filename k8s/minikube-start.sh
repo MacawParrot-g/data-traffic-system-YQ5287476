@@ -71,13 +71,17 @@ echo ">>> 本次分配：--cpus=${CPUS} (宿主机 ${HOST_CPU} 核) --memory=${M
 echo ">>> 若同名集群已存在，先看状态："
 minikube status -p "${PROFILE}" 2>/dev/null || echo "(尚未创建)"
 
-# 国内镜像源（可选）：设为 cn 会让 kicbase 和控制面镜像都走阿里云。
-# 默认留空以复用本地已缓存镜像，避免换源反而重拉。
-IMAGE_MIRROR_COUNTRY="${IMAGE_MIRROR_COUNTRY:-}"
-# 基础镜像：默认用已缓存的这张（本地已存在则 docker pull 秒返回，不会重下）。
+# 国内镜像源：默认 cn（kicbase 与控制面镜像走阿里云），避免国内直连 gcr.io/registry.k8s.io 过慢。
+# 如需关闭：显式传空环境变量，例如 `IMAGE_MIRROR_COUNTRY= bash k8s/minikube-start.sh`。
+IMAGE_MIRROR_COUNTRY="${IMAGE_MIRROR_COUNTRY-cn}"
+# 基础镜像：默认用已缓存的这张；本地已存在则不再访问远端 registry（docker pull 卡住会拖垮启动窗口）。
 BASE_IMAGE="${BASE_IMAGE:-gcr.io/k8s-minikube/kicbase:v0.0.50}"
-echo ">>> 预拉基础镜像 ${BASE_IMAGE}（本地已缓存则秒回，失败也不阻塞）"
-docker pull "${BASE_IMAGE}" || echo "  (pull 失败，本地已有镜像可忽略)"
+if docker image inspect "${BASE_IMAGE}" >/dev/null 2>&1; then
+  echo ">>> 本地已有基础镜像 ${BASE_IMAGE}，跳过预拉"
+else
+  echo ">>> 预拉基础镜像 ${BASE_IMAGE}（失败也不阻塞）"
+  docker pull "${BASE_IMAGE}" || echo "  (pull 失败，本地已有镜像可忽略)"
+fi
 
 # 组装公共启动参数（不再需要扩展 apiserver NodePort 范围）
 COMMON_ARGS=(

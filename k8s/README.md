@@ -59,7 +59,8 @@ bash k8s/minikube-start.sh
 - 不传 `--extra-config`，使用默认 NodePort 范围；
 - 以 `--ports=30080:30080` 把 NodePort 发布到宿主机（需 minikube 支持 `--ports`，旧版本脚本会自动降级重试并提示改用 systemd 转发）；
 - `--cpus` 自动取 `min(宿主机核数, 4)`，`--memory` 默认 8192MB，`--disk-size` 默认 40000MB，可用环境变量 `CPUS / MEMORY / DISK` 覆盖；
-- 默认复用本地缓存的 kicbase 镜像；需要走国内镜像源时：`IMAGE_MIRROR_COUNTRY=cn bash k8s/minikube-start.sh`。
+- 默认使用国内镜像源（`--image-mirror-country=cn`，控制面镜像走阿里云）；如需关闭：`IMAGE_MIRROR_COUNTRY= bash k8s/minikube-start.sh`；
+- 本地已存在基础镜像（如 `gcr.io/k8s-minikube/kicbase:v0.0.50`）时脚本跳过 `docker pull`，避免国内访问 gcr.io 过慢拖垮 provision 等待窗口。
 
 ### 2.1 已存在旧集群（之前用 19382 / 扩展端口范围的版本）的迁移
 
