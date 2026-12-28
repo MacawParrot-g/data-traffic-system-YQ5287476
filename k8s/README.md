@@ -70,10 +70,79 @@ bash k8s/minikube-start.sh
   - 无输出且不想重建集群（重建会清空 PVC 数据）：安装 `k8s/tds-nodeport-forward.service` 做宿主机端口转发（见第 6 节），**不要**同时启用 `--ports`；
   - 可以接受重建集群：`minikube delete -p minikube` 后重跑 `bash k8s/minikube-start.sh`（会丢失 k8s 内的 PVC 数据）。
 
+### 2.2 Jenkins 跑在 Docker 容器里时：必须使用 host 网络（否则必现 GUEST_PROVISION）
+
+**现象**：流水线在 `2. 环境自检` 卡约 22 分钟（两段各约 11 分钟静默），最后报：
+
+```
+StartHost failed, but will try again: provision: Temporary Error: NewSession: new client: ... dial tcp 127.0.0.1:32773: connect: connection refused
+Exiting due to GUEST_PROVISION: error provisioning guest: Failed to start host: ...
+```
+
+但在宿主机上 `ss -ltnp | grep 32773` 明明能看到 `127.0.0.1:32773` 在 LISTEN，`docker ps` 里 `minikube` 容器也是 `Up`、`docker logs minikube` 里 `ssh.service` 也已启动。日志里那句 `* Pulling base image v0.0.51 ...` 只是提示，11 分钟静默是 minikube 在反复重试 SSH，不是拉镜像慢。
+
+**原因**：docker 驱动下 minikube 节点就是名为 `minikube` 的 Docker 容器，minikube CLI 会把它的 SSH(22)、apiserver(8443) 等端口发布到**宿主机**的 `127.0.0.1:<随机端口>`，然后 CLI 自己连 `127.0.0.1:<端口>` 做 provision。`jenkins-tdm` 默认是 compose 的 bridge 网络，容器里的 `127.0.0.1` 是**容器自己的回环**，不是宿主机回环，所以必然 `connection refused`。同理，即使在宿主机手动把集群起好了，bridge 网络里的 Jenkins 跑 `minikube kubectl -- get nodes`（apiserver 同样在宿主机 `127.0.0.1:<随机端口>`）、`minikube image load`（走 SSH）也都会失败。
+
+**验证**（把端口换成 `docker port minikube 22` 查到的实际值）：
+
+```bash
+docker inspect jenkins-tdm --format 'network={{.HostConfig.NetworkMode}}'          # 不是 host 就是问题根源
+# 宿主机上应该通：
+timeout 2 bash -c 'echo > /dev/tcp/127.0.0.1/32773' && echo host-open
+# Jenkins 容器内必然 refused：
+docker exec jenkins-tdm bash -c 'timeout 2 bash -c "echo > /dev/tcp/127.0.0.1/32773"; echo rc=$?'
+```
+
+**修复**：把 `jenkins-tdm` 改成 host 网络后重建（只动网络与端口，其余挂载/`group_add`/命名卷原样保留）：
+
+```yaml
+services:
+  jenkins:
+    container_name: jenkins-tdm
+    image: <你原来的 Jenkins 镜像>
+    restart: unless-stopped
+    network_mode: host            # ★ 新增：容器内 127.0.0.1 就是宿主机回环
+    environment:
+      JENKINS_OPTS: "--httpPort=10517"   # ★ 原 8085（或 command 里的端口）改成 10517，访问地址仍是 http://<服务器IP>:10517
+    # ports:                      # ★ 删除整段 10517:8085 映射（host 网络下无效，也不该再写）
+    group_add:
+      - "<宿主 docker 组真实 GID>"  # 保留原来的写法
+    volumes:
+      - jenkins_tdm_home:/var/jenkins_home
+      - jenkins_tdm_minikube_home:/opt/minikube-home   # 建议：持久化 minikube profile/证书，容器重建不丢
+      - /var/run/docker.sock:/var/run/docker.sock
+      # ...其余挂载（部署目录、/opt/jenkins-cache 等）原样保留
+volumes:
+  jenkins_tdm_home:
+  jenkins_tdm_minikube_home:
+```
+
+如果是 `docker run` 启动的：加 `--network host`，去掉 `-p 10517:8085`，加 `-e JENKINS_OPTS="--httpPort=10517"`，其余不变。
+
+重建与清理旧半成品节点容器（之前失败留下的 `minikube` 容器从未 provision 成功，里面没有集群数据，可以放心删）：
+
+```bash
+# 1) 重建 jenkins-tdm（compose 方式；会保留 jenkins_tdm_home 里的 jobs/凭证）
+docker compose -f <jenkins 的 compose 文件> up -d --force-recreate
+# 2) 新建的 /opt/minikube-home 卷若属主是 root，需让容器内 jenkins(uid 1000) 可写
+docker exec -u 0 jenkins-tdm sh -c 'mkdir -p /opt/minikube-home && chown -R 1000:1000 /opt/minikube-home'
+# 3) 清掉旧的半成品节点容器，并在 Jenkins 容器内启动集群
+docker rm -f minikube || true
+docker exec -it jenkins-tdm bash
+#   进入容器后：
+#   export MINIKUBE_HOME=/opt/minikube-home
+#   minikube delete -p minikube || true
+#   bash k8s/minikube-start.sh        # 在仓库工作目录执行（Jenkins 工作区或你挂载的仓库路径）
+#   minikube kubectl -- get nodes     # 预期 Ready
+```
+
+`k8s/minikube-start.sh` 开头已内置该预检：在非 host 网络的容器里执行会立刻报错并提示以上修复，而不是再等 22 分钟。改完后在 Jenkins 里重跑 `TDM构建(Kubernetes)` 即可。
+
 ## 3. 方式 A：Jenkins 自动部署（推荐）
 
 - 在 Jenkins 新建 Pipeline，**Pipeline script from SCM**，Script Path 填 `Jenkinsfile.k8s`。
 - 确认 Jenkins agent 的 PATH 里有 `docker`、`minikube`，且 agent 用户能访问 minikube 的 docker 上下文。
+- **若 Jenkins 本身跑在 Docker 容器里（如 jenkins-tdm），该容器必须使用 `network_mode: host`**，否则 minikube 的 SSH/API 回环端口不可达，必现 `GUEST_PROVISION ... connection refused`，见 2.2 节。
 - 复用现有 7 个全局凭证（无需新建）：
   `tds-mysql-root-pwd / tds-mysql-user / tds-mysql-user-pwd / tds-rabbitmq-user / tds-rabbitmq-pwd / tds-upstream-base-url / tds-deepseek-api-key`。
 - 流水线会：构建镜像 → `minikube image load` → 用凭证生成 `tds-secrets` → 按序 apply（00/01/10/20/30/40/50）→ 等 rollout → 打印访问地址 `http://<节点IP>:30080`。

@@ -37,6 +37,22 @@ if ! mkdir -p "${MINIKUBE_HOME}" 2>/dev/null || [ ! -w "${MINIKUBE_HOME}" ]; the
 fi
 echo ">>> MINIKUBE_HOME=${MINIKUBE_HOME}"
 
+# ---------- 运行环境预检：必须在「宿主机」或 host 网络的容器内执行 ----------
+# minikube docker 驱动会把节点容器（名为 ${PROFILE} 的 Docker 容器）的 SSH(22)/apiserver(8443)
+# 等端口发布到宿主机 127.0.0.1 的随机端口，随后 CLI 通过 127.0.0.1:<port> 去 SSH 做 provision。
+# 如果本脚本跑在 bridge 网络的容器里（例如没开 host 网络的 jenkins-tdm），容器内的 127.0.0.1
+# 是它自己的回环，会一直 connection refused，重试约 22 分钟才报 GUEST_PROVISION。这里提前快速失败。
+if command -v docker >/dev/null 2>&1; then
+  SELF_NETMODE="$(docker inspect -f '{{.HostConfig.NetworkMode}}' "${HOSTNAME:-}" 2>/dev/null || true)"
+  if [ -n "${SELF_NETMODE}" ] && [ "${SELF_NETMODE}" != "host" ]; then
+    echo "!!! 检测到当前环境是 Docker 容器且网络模式为 ${SELF_NETMODE}（不是 host），minikube docker 驱动无法完成节点 SSH provision。"
+    echo "    现象：宿主机 ss -ltnp 能看到 127.0.0.1:<随机端口> 在 LISTEN，但流水线里反复 dial tcp 127.0.0.1:<端口>: connect: connection refused。"
+    echo "    修复：给 Jenkins 容器加 network_mode: host，并去掉 ports 映射、改 JENKINS_OPTS=--httpPort=10517 后重建容器，"
+    echo "          然后清掉旧的半成品节点容器（docker rm -f ${PROFILE}）再重新执行本脚本。详见 k8s/README.md 第 2.2 节。"
+    exit 1
+  fi
+fi
+
 # ---------- 宿主机端口预检：NODE_PORT 必须空闲（或已由当前 minikube 节点容器持有） ----------
 port_busy() {
   local p="$1"
