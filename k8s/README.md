@@ -1,110 +1,185 @@
 # Kubernetes (minikube) 部署说明
 
-本目录是「以现有 `docker-compose.cicd.yml` 为基准」移植出来的单节点 minikube 部署清单。**前后端代码、`backend/Dockerfile`、`frontend/deploy/Dockerfile`、`nginx.conf` 均未改动**，仅新增本目录与根目录的 `Jenkinsfile.k8s`。原 `Jenkinsfile` / `docker-compose` 保持可用，两套部署方式互不影响。
+本目录是以 `docker-compose.cicd.yml` 为基准、面向前后端代码零改动的单节点 minikube 部署清单。**前后端代码、`backend/Dockerfile`、`frontend/deploy/Dockerfile`、`nginx.conf` 均未改动**。原 `Jenkinsfile` / `docker-compose` 保持可用，两套部署方式可以同时运行在同一台服务器上（端口已错开）。
 
-## 1. 组件与副本数
+> 本机没有原生 `kubectl`，下文统一使用 `minikube kubectl --`（可简写为 `KCTL="minikube kubectl --"`）。
 
-| 组件 | 类型 | 副本 | 对外/服务端口 | 持久化 |
-|------|------|------|----------------|--------|
-| mysql | StatefulSet | 1 | Service `mysql` : **3305** → 容器 3306 | PVC 10Gi |
-| redis | StatefulSet | 1 | Service `redis` : **6380** → 容器 6379 | PVC 2Gi |
-| rabbitmq | StatefulSet | 1 | Service `rabbitmq` : 5672 / 15672 | PVC 2Gi |
-| backend | Deployment | **2** | Service `backend` : 8082 | hostPath `/mnt/tds/{export,backup,pyscript}` + 空目录 logs |
-| nginx | Deployment | 1 | **NodePort 19382** → 容器 19203 | 空目录 logs |
+## 1. 端口规划（已对照服务器 `docker ps` 占用情况，零冲突）
 
-端口为什么这样映射：`backend/src/main/resources/application.yml` 硬编码了 `mysql:3305`、`redis:6380`、`rabbitmq:5672`，后端监听 8082，`nginx.conf` 反代 `backend:8082` 且监听 19203。为不改代码，我用 Service 名严格等于 `mysql/redis/rabbitmq/backend`，并用 Service 端口把「应用期望端口」映射到「容器实际端口」。
+### 1.1 服务器上已占用的宿主机端口（docker-compose / CI 容器）
 
-后端用 hostPath 而非 PVC，是因为要 **2 副本共享** export/backup 目录，而 minikube 默认 StorageClass 只支持 RWO（一个 PVC 不能同时挂给 2 个 Pod）；单节点场景 hostPath 可读写共享，且随节点持久。
+| 容器 | 宿主机端口 | 容器内端口 | k8s 清单是否使用该宿主机端口 |
+|------|-----------|-----------|------------------------------|
+| tds-nginx | **19203** | 19203 | 否（nginx 仅在集群内 19203，对外走 30080） |
+| tds-backend | **8082** | 8082 | 否（backend 仅 ClusterIP 8082） |
+| tds-mysql | **13306** | 3305 | 否（mysql 仅 ClusterIP 3305） |
+| tds-redis | **16379** | 6380 | 否（redis 仅 ClusterIP 6380） |
+| tds-rabbitmq | **5672 / 15672** | 5672 / 15672 | 否（rabbitmq 仅 ClusterIP 5672/15672） |
+| jenkins-tdm | **10517** | 8085（8080/8082/50000 未发布） | 否 |
+| prometheus | **6913** | 9090 | 否 |
+| grafana | **3000** | 3000 | 否 |
+| cadvisor | **9178** | 8080 | 否 |
+| deepseek-chat | — | — | 否 |
+
+已占用宿主机端口汇总：`3000, 5672, 6913, 8082, 9178, 10517, 13306, 15672, 16379, 19203`。
+
+### 1.2 Kubernetes 侧端口映射
+
+| 组件 | 类型 | 副本 | 集群内 Service | 容器端口 | 宿主机端口 | 持久化 |
+|------|------|------|----------------|----------|-----------|--------|
+| mysql | StatefulSet | 1 | `mysql:3305`（headless `mysql-headless:3306`） | 3306 | 无 | PVC 10Gi |
+| redis | StatefulSet | 1 | `redis:6380`（headless `redis-headless:6379`） | 6379 | 无 | PVC 2Gi |
+| rabbitmq | StatefulSet | 1 | `rabbitmq:5672 / 15672`（headless 同名端口） | 5672 / 15672 | 无 | PVC 2Gi |
+| backend | Deployment | 2 | `backend:8082` | 8082 | 无 | hostPath `/mnt/tds/{export,backup,pyscript}` + emptyDir logs |
+| nginx | Deployment | 1 | `nginx:19203`（NodePort） | 19203 | **30080**（`--ports=30080:30080`） | emptyDir logs |
+
+**唯一对外入口：`http://<服务器IP>:30080`**，请求链路：`宿主机:30080 → minikube 节点 NodePort 30080 → svc/nginx:19203 → backend:8082`。
+
+为什么选 30080：
+
+- 不在上述已占用端口列表中；
+- 位于 K8s 默认 NodePort 范围 `30000-32767` 内，**不需要**再用 `--extra-config=apiserver.service-node-port-range=...` 扩展 apiserver 范围（旧版清单用的 19382 需要扩展，已废弃）；
+- 所有业务容器端口（19203/8082/3305/6380/5672/15672）只存在于集群内部网络，不会绑定宿主机，因此不会和 docker-compose 的同名端口冲突。
+
+端口为什么这样映射：`backend/src/main/resources/application.yml` 硬编码了 `mysql:3305`、`redis:6380`、`rabbitmq:5672` 和 `server.port: 8082`，`nginx.conf` 监听 19203 且反代 `backend:8082`。为不改代码，Service 名严格等于 `mysql/redis/rabbitmq/backend`，并用 Service 端口把「应用期望端口」映射到「容器实际端口」。
+
+> 注意：k8s 内的 MySQL 按容器默认 3306 监听，由 Service `mysql` 做 3305→3306 转换；与 docker-compose 里 `my.cnf` 把容器端口改成 3305 的做法不同，但应用侧看到的始终是 `mysql:3305`。
+
+后端用 hostPath 而非 PVC，是因为 2 副本需共享 export/backup 目录，而 minikube 默认 StorageClass 只支持 RWO（一个 PVC 不能同时挂给 2 个 Pod）；单节点下 hostPath 可读写共享且随节点持久（路径位于 minikube 节点容器内部）。
 
 ## 2. 一次性准备：启动 minikube
-
-`19382` 不在 Kubernetes 默认 NodePort 范围（30000-32767）内，**必须先扩展范围**再建集群，否则 apply nginx 会报 `nodePort ... is not in the range`：
 
 ```bash
 bash k8s/minikube-start.sh
 ```
 
-脚本已带 `--extra-config=apiserver.service-node-port-range=10000-40000`；`--cpus` 会按宿主机核数自动取（用 `nproc` 并与 4 取小，避免 `RSRC_INSUFFICIENT_CORES`），`--memory` 默认 8192MB、`--disk-size` 默认 40000MB，均可用环境变量 `CPUS / MEMORY / DISK` 覆盖。同时用 `--ports=19382:19382` 把 NodePort 发布到宿主机（minikube ≥ 1.33；旧版本会自动降级为不带 `--ports` 启动）。
+脚本行为：
+
+- 预检宿主机 `30080` 是否空闲（若已被非 minikube 进程占用会直接拒绝启动）；
+- 不传 `--extra-config`，使用默认 NodePort 范围；
+- 以 `--ports=30080:30080` 把 NodePort 发布到宿主机（需 minikube 支持 `--ports`，旧版本脚本会自动降级重试并提示改用 systemd 转发）；
+- `--cpus` 自动取 `min(宿主机核数, 4)`，`--memory` 默认 8192MB，`--disk-size` 默认 40000MB，可用环境变量 `CPUS / MEMORY / DISK` 覆盖；
+- 默认复用本地缓存的 kicbase 镜像；需要走国内镜像源时：`IMAGE_MIRROR_COUNTRY=cn bash k8s/minikube-start.sh`。
+
+### 2.1 已存在旧集群（之前用 19382 / 扩展端口范围的版本）的迁移
+
+- 新清单的 `50-nginx.yaml` 把 `nodePort` 从 19382 改为 30080，直接 `apply` 即可更新 Service（30080 同样在旧集群扩展后的 10000-40000 范围内，不冲突）。
+- 但旧 minikube 节点容器可能没有 `30080:30080` 的 docker 端口映射。先检查 `docker port minikube | grep 30080`：
+  - 有输出：重启 nginx Service/Pod 后直接访问 `http://<服务器IP>:30080`；
+  - 无输出且不想重建集群（重建会清空 PVC 数据）：安装 `k8s/tds-nodeport-forward.service` 做宿主机端口转发（见第 6 节），**不要**同时启用 `--ports`；
+  - 可以接受重建集群：`minikube delete -p minikube` 后重跑 `bash k8s/minikube-start.sh`（会丢失 k8s 内的 PVC 数据）。
 
 ## 3. 方式 A：Jenkins 自动部署（推荐）
 
 - 在 Jenkins 新建 Pipeline，**Pipeline script from SCM**，Script Path 填 `Jenkinsfile.k8s`。
-- 确认 Jenkins agent 的 PATH 里有 `docker`、`minikube`（本机**没有原生 `kubectl`**，流水线内部一律用 `minikube kubectl --` 调用），且 agent 用户能访问 minikube 的 docker 上下文。
-- 直接复用现有 7 个全局凭证（无需新建）：
+- 确认 Jenkins agent 的 PATH 里有 `docker`、`minikube`，且 agent 用户能访问 minikube 的 docker 上下文。
+- 复用现有 7 个全局凭证（无需新建）：
   `tds-mysql-root-pwd / tds-mysql-user / tds-mysql-user-pwd / tds-rabbitmq-user / tds-rabbitmq-pwd / tds-upstream-base-url / tds-deepseek-api-key`。
-- 流水线会：构建镜像 → `minikube image load` → 用凭证生成 `tds-secrets` → 按序 apply → 等 rollout → 打印访问地址。
+- 流水线会：构建镜像 → `minikube image load` → 用凭证生成 `tds-secrets` → 按序 apply（00/01/10/20/30/40/50）→ 等 rollout → 打印访问地址 `http://<节点IP>:30080`。
 
 ## 4. 方式 B：手动部署
 
 ```bash
 bash k8s/minikube-start.sh
-KCTL="minikube kubectl --"   # 本机无原生 kubectl，统一走 minikube
+KCTL="minikube kubectl --"
 
-# 1) 填好密钥（复制模板，替换 CHANGEME，勿提交回仓库）
-cp k8s/02-secrets.example.yaml k8s/secrets.local.yaml   # 编辑后使用
+# 1) 填好密钥（复制模板为 secrets.local.yaml，该文件已加入 .gitignore，勿提交）
+cp k8s/02-secrets.example.yaml k8s/secrets.local.yaml   # 编辑替换 CHANGEME
 $KCTL apply -f k8s/00-namespace.yaml
 $KCTL apply -f k8s/secrets.local.yaml
 $KCTL apply -f k8s/01-configmap.yaml
 
-# 2) 构建并导入自定义镜像（本机 docker 已有 mvn/npm 产物时）
+# 2) 构建并导入自定义镜像（服务器 docker 已有 mvn/npm 产物时）
 ( cd backend && mvn clean package -DskipTests && docker build -t myapp-backend:dev . )
 ( cd frontend && npm install && npm run build && docker build -t tds-nginx:dev -f deploy/Dockerfile . )
 minikube image load myapp-backend:dev
 minikube image load tds-nginx:dev
 
-# 3) 部署工作负载（清单里默认 tag 就是 :dev）
+# 3) 部署工作负载（清单默认 tag 即 :dev）
 $KCTL apply -f k8s/10-mysql.yaml -f k8s/20-redis.yaml -f k8s/30-rabbitmq.yaml \
-              -f k8s/40-backend.yaml -f k8s/50-nginx.yaml
+            -f k8s/40-backend.yaml -f k8s/50-nginx.yaml
 
 $KCTL -n traffic-data-system get pods -o wide
 ```
 
-## 5. 访问（把 19382 暴露到宿主机 / 局域网）
+## 5. 数据库初始化
 
-docker driver **默认不会把 NodePort 自动发布到宿主机**，所以有三种方式，按适用场景选：
+仓库未版本化初始化 SQL（与 docker-compose 部署的现状一致）。`MYSQL_DATABASE=test_data` 会自动建库，但业务表需自行初始化，二选一：
 
-- 首选（minikube ≥ 1.32）：`minikube-start.sh` 已带 `--ports=19382:19382`，集群重建后宿主机与局域网可直接访问 `http://<服务器IP>:19382`。取节点 IP 用 `minikube ip`。若你的集群是在加这个参数之前建的，需要 `minikube delete -p minikube` 后重跑 `bash k8s/minikube-start.sh` 才生效。
-- 版本较旧不支持 `--ports`：安装常驻转发单元（把宿主机 `0.0.0.0:19382` 转到集群内 `svc/nginx:19203`）：
+- 从现有 `tds-mysql` 容器导出后导入 k8s MySQL：
+  ```bash
+  docker exec tds-mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --databases test_data' > /tmp/test_data.sql
+  $KCTL -n traffic-data-system exec -i sts/mysql -- sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < /tmp/test_data.sql
+  ```
+- 或把现有部署目录里 `mysql/initsql/*.sql` 通过 `$KCTL exec -i` 导入。
+
+## 6. 访问入口与本地端口转发（均避开已占用端口）
+
+- 首选：`bash k8s/minikube-start.sh` 已通过 `--ports=30080:30080` 发布，直接访问 `http://<服务器IP>:30080`；Linux 宿主机也可访问 `http://$(minikube ip):30080`。
+- 旧版 minikube / 旧集群无法发布 `--ports` 时，安装常驻转发单元（仅二选一，避免与 `--ports` 抢占 30080）：
   ```bash
   sudo cp k8s/tds-nodeport-forward.service /etc/systemd/system/
   sudo systemctl daemon-reload && sudo systemctl enable --now tds-nodeport-forward
   ```
-- 临时调试：`minikube kubectl -- -n traffic-data-system port-forward --address 0.0.0.0 svc/nginx 19382:19203` 后访问 `http://<服务器IP>:19382`。
+- 临时调试：`$KCTL -n traffic-data-system port-forward --address 0.0.0.0 svc/nginx 30080:19203`。
 
-> 本机没有原生 `kubectl`，一律用 `minikube kubectl --`。若你希望仍能手敲 `kubectl`，可装兼容垫片：`sudo install -m 0755 k8s/kubectl-shim.sh /usr/local/bin/kubectl`。
+如需从宿主机临时访问集群内其它服务，**本地端口请避开已占用端口**，例如：
 
-## 6. 验证与排障
+| 目标 | 转发命令（本地端口已避开占用） | 访问 |
+|------|-------------------------------|------|
+| 后端 backend:8082 | `$KCTL -n traffic-data-system port-forward --address 127.0.0.1 svc/backend 18082:8082` | `http://127.0.0.1:18082` |
+| MySQL mysql:3305 | `$KCTL -n traffic-data-system port-forward --address 127.0.0.1 svc/mysql 23306:3305` | `mysql -h127.0.0.1 -P23306` |
+| Redis redis:6380 | `$KCTL -n traffic-data-system port-forward --address 127.0.0.1 svc/redis 26379:6380` | `redis-cli -p 26379` |
+| RabbitMQ 管理台 15672 | `$KCTL -n traffic-data-system port-forward --address 127.0.0.1 svc/rabbitmq 25672:15672` | `http://127.0.0.1:25672` |
+
+> 不要用 8082 / 13306 / 16379 / 15672 / 19203 做本地转发端口——它们已被 docker-compose 容器占用。
+
+本机没有原生 `kubectl`，若希望手敲 `kubectl`，可装兼容垫片：`sudo install -m 0755 k8s/kubectl-shim.sh /usr/local/bin/kubectl`。
+
+## 7. 验证与排障
 
 ```bash
 KCTL="minikube kubectl --"
-$KCTL -n traffic-data-system get deploy,sts,svc,pvc,pods
+$KCTL -n traffic-data-system get deploy,sts,svc,pvc,pods -o wide
+$KCTL -n traffic-data-system get svc nginx -o jsonpath='{.spec.ports[0].nodePort}{"\n"}'   # 应为 30080
 $KCTL -n traffic-data-system describe pod <pod>          # 看事件
 $KCTL -n traffic-data-system logs deploy/backend --tail=100
 $KCTL -n traffic-data-system exec -it sts/mysql -- mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "show databases;"
+docker port minikube | grep 30080                        # 宿主机端口映射
+curl -I http://127.0.0.1:30080/                          # 入口连通性（应返回 200）
 ```
 
-## 7. 重要提醒：别再让 Jenkins 清掉 minikube（呼应你上次的问题）
+常见问题：
 
-- minikube 集群的全部状态（含控制面 `/etc/kubernetes/manifests`、证书、etcd 数据）都在**名为 profile 的 docker 容器内**。任何 `docker container prune`、`docker rm`、`minikube delete` 都会让集群/manifest 消失，重启后表现为「新建了一个空集群」。
-- 因此 `Jenkinsfile.k8s` 的 `post` 里**只做按镜像名精确删除**，绝不写 `docker container/image/volume prune`，也不 `cleanWs()`。请把这条约束也带到任何其它会跑在同一 docker 守护进程上的流水线里。
-- PVC 数据落在 minikube 节点内，同样依赖节点容器不被删除才持久。
+- `nodePort 30080 已被占用` / `port is already allocated`：宿主机 30080 被其它进程占用，`ss -ltnp | grep 30080` 排查；或改端口（同时改 `50-nginx.yaml` 和 `minikube-start.sh`）。
+- `apply` 报 `provided port is already allocated`：说明旧 nginx Service 还占用原 NodePort 或与其它 Service 冲突，`get svc -A` 检查。
+- `http://<服务器IP>:30080` 不通但 `curl http://$(minikube ip):30080` 通：`--ports` 未生效，用第 6 节 systemd 转发兜底（先确认无进程占用 30080）。
+- Pod 镜像拉取失败：先 `minikube image load`；数据库/Redis 镜像（mysql:8.0、redis:7-alpine、rabbitmq:3-management）若节点内没有缓存，需要节点能联网拉取或提前 `docker pull` 后 `minikube image load`。
 
-## 8. pyscript（可选）
+## 8. 持久化与 pyscript
 
-后端镜像未打包 `backend/sc`，靠运行时挂载 `/opt/pyscript/sc` 提供 Python 脚本与 `requirements.txt`（见 `backend/docker-entrypoint.sh`）。清空挂载后端仍可正常启动，仅 Python 脚本功能降级。若需要这些脚本，部署后播种到节点：
+- MySQL / Redis / RabbitMQ 数据保存在各自 PVC（位于 minikube 节点容器内），删除集群前请备份。
+- 后端镜像未打包 `backend/sc`，靠运行时挂载 `/opt/pyscript/sc` 提供 Python 脚本与 `requirements.txt`。可选播种：
+  ```bash
+  minikube cp backend/sc minikube:/mnt/tds/pyscript/sc
+  $KCTL -n traffic-data-system rollout restart deploy/backend
+  ```
+- 后端日志写入容器内 `/data/logs/app.log`（emptyDir），`$KCTL logs` 也可看标准输出。
 
-```bash
-minikube cp backend/sc minikube:/mnt/tds/pyscript/sc
-minikube kubectl -- -n traffic-data-system rollout restart deploy/backend
-```
+## 9. 重要提醒：别再让 Jenkins 清掉 minikube
 
-## 9. 回滚 / 卸载
+- minikube 集群的全部状态（含控制面 `/etc/kubernetes/manifests`、证书、etcd 数据、PVC）都在名为 profile 的 docker 容器内。任何 `docker container prune`、`docker rm`、`minikube delete` 都会让集群/manifest 消失。
+- `Jenkinsfile.k8s` 的 `post` 只做按镜像名精确删除，绝不写 `docker container/image/volume prune`，也不 `cleanWs()`。
+- 如在同一台机器上跑 docker-compose 版 `Jenkinsfile`，同样禁止全局 prune。
+
+## 10. 回滚 / 卸载
 
 ```bash
 KCTL="minikube kubectl --"
 $KCTL -n traffic-data-system rollout undo deployment/backend
+$KCTL -n traffic-data-system rollout undo deployment/nginx
 $KCTL delete -f k8s/50-nginx.yaml -f k8s/40-backend.yaml -f k8s/30-rabbitmq.yaml \
-               -f k8s/20-redis.yaml -f k8s/10-mysql.yaml --wait=false
+              -f k8s/20-redis.yaml -f k8s/10-mysql.yaml --wait=false
 # 彻底删除命名空间（含 PVC 数据）：
 $KCTL delete namespace traffic-data-system
 ```

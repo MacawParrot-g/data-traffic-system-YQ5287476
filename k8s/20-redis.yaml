@@ -1,28 +1,62 @@
 # ============================================================
-# Redis —— 单副本 StatefulSet（appendonly 持久化）
-# 应用 application.yml 硬编码 redis:6380，故 Service 暴露 6380 → 容器 6379。
+# Redis 7 —— 单副本 StatefulSet + PVC（AOF 持久化）
+#
+# 端口规划（依据服务器 `docker ps` 已占用端口）：
+#   宿主机 16379 已被 docker-compose 的 tds-redis 占用 → 本清单不向宿主机暴露任何端口。
+#   集群内部：Service `redis` 端口 6380 → 容器 6379。
+#   原因：application.yml 硬编码 spring.data.redis.host=redis / port=6380。
+#
+# 若需从宿主机临时连 Redis（避免使用已占用的 16379）：
+#   minikube kubectl -- -n traffic-data-system port-forward --address 127.0.0.1 svc/redis 26379:6380
 # ============================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-headless
+  namespace: traffic-data-system
+  labels:
+    app: redis
+    app.kubernetes.io/component: cache
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
 apiVersion: v1
 kind: Service
 metadata:
   name: redis
   namespace: traffic-data-system
+  labels:
+    app: redis
+    app.kubernetes.io/component: cache
 spec:
+  type: ClusterIP
   selector:
     app: redis
   ports:
     - name: redis
-      port: 6380        # 应用连接端口
-      targetPort: 6379  # 容器内 redis-server 实际端口
+      port: 6380        # 应用连接端口（application.yml 硬编码）
+      targetPort: redis # 容器内 redis-server 实际端口 6379
 ---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: redis
   namespace: traffic-data-system
+  labels:
+    app: redis
+    app.kubernetes.io/component: cache
 spec:
-  serviceName: redis
+  serviceName: redis-headless
   replicas: 1
+  updateStrategy:
+    type: RollingUpdate
   selector:
     matchLabels:
       app: redis
@@ -30,35 +64,53 @@ spec:
     metadata:
       labels:
         app: redis
+        app.kubernetes.io/component: cache
     spec:
       terminationGracePeriodSeconds: 30
+      securityContext:
+        fsGroup: 999
       containers:
         - name: redis
           image: redis:7-alpine
           imagePullPolicy: IfNotPresent
-          command: ["redis-server", "--appendonly", "yes"]
+          args:
+            - redis-server
+            - --appendonly
+            - "yes"
+            - --appendfsync
+            - everysec
           ports:
             - name: redis
               containerPort: 6379
           resources:
-            requests: { cpu: "100m", memory: "128Mi" }
-            limits:   { cpu: "500m",  memory: "512Mi" }
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
           readinessProbe:
             exec:
-              command: ["redis-cli", "ping"]
+              command: ["redis-cli", "-h", "127.0.0.1", "-p", "6379", "ping"]
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
           livenessProbe:
             exec:
-              command: ["redis-cli", "ping"]
+              command: ["redis-cli", "-h", "127.0.0.1", "-p", "6379", "ping"]
             initialDelaySeconds: 15
             periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
           volumeMounts:
             - name: data
               mountPath: /data
   volumeClaimTemplates:
     - metadata:
         name: data
+        labels:
+          app: redis
       spec:
         accessModes: ["ReadWriteOnce"]
         resources:

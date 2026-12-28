@@ -1,32 +1,69 @@
 # ============================================================
-# RabbitMQ —— 单副本 StatefulSet（management 镜像，含管理台）
-# 应用 application.yml 硬编码 rabbitmq:5672，Service 直接对齐。
-# 固定 RABBITMQ_ERLANG_COOKIE 以避免重启后节点 cookie 漂移。
+# RabbitMQ 3（management 镜像，含管理台）—— 单副本 StatefulSet + PVC
+#
+# 端口规划（依据服务器 `docker ps` 已占用端口）：
+#   宿主机 5672 / 15672 已被 docker-compose 的 tds-rabbitmq 占用
+#   → 本清单不向宿主机暴露任何端口，仅在集群内部提供 Service `rabbitmq`：
+#     amqp 5672（application.yml 硬编码 rabbitmq:5672）、management 15672。
+#
+# 若需从宿主机看管理台（避免使用已占用的 15672）：
+#   minikube kubectl -- -n traffic-data-system port-forward --address 127.0.0.1 svc/rabbitmq 25672:15672
+#   然后浏览器访问 http://127.0.0.1:25672
 # ============================================================
 apiVersion: v1
 kind: Service
 metadata:
-  name: rabbitmq
+  name: rabbitmq-headless
   namespace: traffic-data-system
+  labels:
+    app: rabbitmq
+    app.kubernetes.io/component: mq
 spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
   selector:
     app: rabbitmq
   ports:
     - name: amqp
       port: 5672
-      targetPort: 5672
-    - name: mgmt
+      targetPort: amqp
+    - name: management
       port: 15672
-      targetPort: 15672
+      targetPort: management
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: traffic-data-system
+  labels:
+    app: rabbitmq
+    app.kubernetes.io/component: mq
+spec:
+  type: ClusterIP
+  selector:
+    app: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: amqp
+    - name: management
+      port: 15672
+      targetPort: management
 ---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: rabbitmq
   namespace: traffic-data-system
+  labels:
+    app: rabbitmq
+    app.kubernetes.io/component: mq
 spec:
-  serviceName: rabbitmq
+  serviceName: rabbitmq-headless
   replicas: 1
+  updateStrategy:
+    type: RollingUpdate
   selector:
     matchLabels:
       app: rabbitmq
@@ -34,10 +71,11 @@ spec:
     metadata:
       labels:
         app: rabbitmq
+        app.kubernetes.io/component: mq
     spec:
       terminationGracePeriodSeconds: 40
       securityContext:
-        fsGroup: 999   # rabbitmq 镜像内 gid
+        fsGroup: 999   # rabbitmq 镜像内 gid，保证 PVC 可写
       containers:
         - name: rabbitmq
           image: rabbitmq:3-management
@@ -45,40 +83,55 @@ spec:
           ports:
             - name: amqp
               containerPort: 5672
-            - name: mgmt
+            - name: management
               containerPort: 15672
           env:
             - name: RABBITMQ_DEFAULT_USER
               valueFrom:
-                secretKeyRef: { name: tds-secrets, key: RABBITMQ_USER }
+                secretKeyRef:
+                  name: tds-secrets
+                  key: RABBITMQ_USER
             - name: RABBITMQ_DEFAULT_PASS
               valueFrom:
-                secretKeyRef: { name: tds-secrets, key: RABBITMQ_PASSWORD }
+                secretKeyRef:
+                  name: tds-secrets
+                  key: RABBITMQ_PASSWORD
             - name: RABBITMQ_DEFAULT_VHOST
               value: "/"
+            # 固定 Erlang Cookie，避免 Pod 重启后节点名/cookie 漂移导致 Mnesia 数据不可读
             - name: RABBITMQ_ERLANG_COOKIE
               value: "tds-minikube-fixed-cookie"
+            - name: TZ
+              value: Asia/Shanghai
           resources:
-            requests: { cpu: "200m", memory: "384Mi" }
-            limits:   { cpu: "800m",  memory: "1Gi" }
+            requests:
+              cpu: 200m
+              memory: 384Mi
+            limits:
+              cpu: 800m
+              memory: 1Gi
           readinessProbe:
             exec:
               command: ["rabbitmq-diagnostics", "-q", "ping"]
             initialDelaySeconds: 20
             periodSeconds: 15
             timeoutSeconds: 10
+            failureThreshold: 5
           livenessProbe:
             exec:
               command: ["rabbitmq-diagnostics", "-q", "status"]
             initialDelaySeconds: 60
             periodSeconds: 30
             timeoutSeconds: 15
+            failureThreshold: 5
           volumeMounts:
             - name: data
               mountPath: /var/lib/rabbitmq
   volumeClaimTemplates:
     - metadata:
         name: data
+        labels:
+          app: rabbitmq
       spec:
         accessModes: ["ReadWriteOnce"]
         resources:

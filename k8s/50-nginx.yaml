@@ -1,15 +1,25 @@
 # ============================================================
 # Nginx（前端静态资源 + 反代后端）—— 1 副本 Deployment + NodePort Service
-# 容器内 nginx 监听 19203（frontend/deploy/conf.d/nginx.conf，不改代码）。
-# 对外 NodePort = 19382（需求指定）。
-# 注意：19382 < 默认 NodePort 范围(30000-32767)，
-#       minikube 必须以 apiserver.service-node-port-range 扩展后才能 apply，见 k8s/README.md。
+#
+# 端口规划（依据服务器 `docker ps` 已占用端口）：
+#   宿主机 19203 已被 docker-compose 的 tds-nginx 占用 → 不能把 NodePort 设为 19203。
+#   容器内 nginx 监听 19203（frontend/deploy/conf.d/nginx.conf，不改代码）。
+#   Service 端口 19203（集群内） → targetPort 19203。
+#   对外 NodePort = 30080：
+#     - 30080 不在服务器已占用端口列表中（已占用：3000/5672/6913/8082/9178/
+#       10517/13306/15672/16379/19203）；
+#     - 30080 位于 K8s 默认 NodePort 范围 30000-32767 内，无需扩展 apiserver 端口范围；
+#     - 通过 minikube `--ports=30080:30080` 发布到宿主机（或 systemd port-forward 兜底）。
+#   访问入口：http://<服务器IP>:30080
 # ============================================================
 apiVersion: v1
 kind: Service
 metadata:
   name: nginx
   namespace: traffic-data-system
+  labels:
+    app: nginx
+    app.kubernetes.io/component: gateway
 spec:
   type: NodePort
   selector:
@@ -17,17 +27,25 @@ spec:
   ports:
     - name: http
       port: 19203
-      targetPort: 19203
-      nodePort: 19382   # 对外访问端口：<minikube-ip>:19382
+      targetPort: http
+      nodePort: 30080   # 宿主机入口端口，勿改为已占用端口
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: nginx
   namespace: traffic-data-system
+  labels:
+    app: nginx
+    app.kubernetes.io/component: gateway
 spec:
   replicas: 1
   revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app: nginx
@@ -35,7 +53,9 @@ spec:
     metadata:
       labels:
         app: nginx
+        app.kubernetes.io/component: gateway
     spec:
+      terminationGracePeriodSeconds: 30
       containers:
         - name: nginx
           image: tds-nginx:dev
@@ -44,15 +64,24 @@ spec:
             - name: http
               containerPort: 19203
           resources:
-            requests: { cpu: "50m",  memory: "64Mi" }
-            limits:   { cpu: "300m",  memory: "256Mi" }
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
           readinessProbe:
-            tcpSocket: { port: 19203 }
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 3
             periodSeconds: 10
+            timeoutSeconds: 3
           livenessProbe:
-            tcpSocket: { port: 19203 }
+            tcpSocket:
+              port: http
             initialDelaySeconds: 10
             periodSeconds: 20
+            timeoutSeconds: 3
           volumeMounts:
             - name: nginx-logs
               mountPath: /var/log/nginx

@@ -1,21 +1,31 @@
 #!/usr/bin/env bash
 # ============================================================================
-# minikube 启动脚本（适配本项目：64G 硬盘 / 17G 内存主机）
+# minikube 启动脚本 —— TDM 单机 Kubernetes（适配本项目 64G 硬盘 / 17G 内存主机）
 #
-# 关键点（否则会踩你之前"重启后 manifest 消失 / NodePort 起不来"的坑）：
-#   1. --extra-config=apiserver.service-node-port-range=10000-40000
-#      默认 NodePort 范围是 30000-32767，本项目的 19382 不在其中，必须扩展。
-#   2. 用固定 --profile 且不要把它交给任何 `docker container prune` / `docker rm`。
+# 端口约定（完整对照表见 k8s/README.md）：
+#   宿主机已被 docker-compose 等容器占用（不可再用）：
+#     3000(grafana) 5672/15672(rabbitmq) 6913(prometheus) 8082(backend)
+#     9178(cadvisor) 10517(jenkins) 13306(mysql) 16379(redis) 19203(nginx)
+#   K8s 唯一对外入口：
+#     宿主机 30080 -> minikube 节点 NodePort 30080 -> svc/nginx:19203
+#   30080 位于 K8s 默认 NodePort 范围(30000-32767)内且未被占用，
+#   因此无需再传 --extra-config=apiserver.service-node-port-range 扩展端口范围；
+#   mysql / redis / rabbitmq / backend 仅集群内 ClusterIP，不占用任何宿主机端口。
+#
+# 关键注意点（否则会踩"重启后 manifest 消失 / NodePort 起不来"的坑）：
+#   1. 用固定 --profile，绝不要把 minikube 容器交给 `docker container prune` / `docker rm`。
 #      minikube 集群状态(含 /etc/kubernetes/manifests)保存在名为该 profile 的容器里，
 #      一旦容器被删 = 整个集群丢失。
-#   3. 数据盘充足时给足 --disk / --memory / --cpus，避免调度 NotEnoughResource。
+#   2. 数据盘/内存/CPU 给足，避免调度 NotEnoughResource。
+#   3. 如需更换对外端口：同时修改本脚本 NODE_PORT 与 k8s/50-nginx.yaml 的 nodePort。
 #
 # 使用：bash k8s/minikube-start.sh
 # ============================================================================
 set -euo pipefail
 
 PROFILE="${PROFILE:-minikube}"
-DRIVER="${DRIVER:-docker}"   # 单机部署推荐 docker driver
+DRIVER="${DRIVER:-docker}"
+NODE_PORT="${NODE_PORT:-30080}"
 # 本机没有原生 kubectl，统一通过 `minikube kubectl --` 调用
 KCTL="minikube kubectl --"
 
@@ -27,7 +37,30 @@ if ! mkdir -p "${MINIKUBE_HOME}" 2>/dev/null || [ ! -w "${MINIKUBE_HOME}" ]; the
 fi
 echo ">>> MINIKUBE_HOME=${MINIKUBE_HOME}"
 
-# 资源分配：minikube 不允许 --cpus 超过宿主机核数，否则 RSRC_INSUFFICIENT_CORES。
+# ---------- 宿主机端口预检：NODE_PORT 必须空闲（或已由当前 minikube 节点容器持有） ----------
+port_busy() {
+  local p="$1"
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltn 2>/dev/null | awk 'NR>1 {print $4}' | grep -Eq "[:.]${p}$" && return 0
+  elif command -v netstat >/dev/null 2>&1; then
+    netstat -ltn 2>/dev/null | awk 'NR>2 {print $4}' | grep -Eq "[:.]${p}$" && return 0
+  fi
+  return 1
+}
+
+if port_busy "${NODE_PORT}"; then
+  if command -v docker >/dev/null 2>&1 && docker port "${PROFILE}" 2>/dev/null | grep -Eq -- "-> .*:${NODE_PORT}$"; then
+    echo ">>> 宿主机端口 ${NODE_PORT} 已由 minikube 节点容器发布，继续复用"
+  else
+    echo "!!! 宿主机端口 ${NODE_PORT} 已被其它进程占用，拒绝启动以避免端口冲突。"
+    echo "    排查：ss -ltnp | grep ${NODE_PORT}   （或 docker ps --format '{{.Names}} {{.Ports}}'）"
+    echo "    若确需换端口：同时修改本脚本 NODE_PORT 与 k8s/50-nginx.yaml 的 nodePort（须在 30000-32767 且空闲）"
+    exit 1
+  fi
+fi
+
+# ---------- 资源分配 ----------
+# minikube 不允许 --cpus 超过宿主机核数，否则 RSRC_INSUFFICIENT_CORES。
 # 自动取宿主机核数并与 4 取小（留余量给 Jenkins/docker/系统），可用 CPUS/MEMORY/DISK 环境变量覆盖。
 HOST_CPU="$(nproc 2>/dev/null || echo 2)"
 CPUS="${CPUS:-$([ "${HOST_CPU}" -gt 4 ] && echo 4 || echo "${HOST_CPU}")}"
@@ -39,15 +72,14 @@ echo ">>> 若同名集群已存在，先看状态："
 minikube status -p "${PROFILE}" 2>/dev/null || echo "(尚未创建)"
 
 # 国内镜像源（可选）：设为 cn 会让 kicbase 和控制面镜像都走阿里云。
-# 但你本地已缓存 gcr.io 的 kicbase，默认留空以复用本地镜像、避免换源反而重拉。
-# 若控制面镜像(etcd/coredns/kube-apiserver)在节点里拉得慢，再手动 `IMAGE_MIRROR_COUNTRY=cn bash ...`。
+# 默认留空以复用本地已缓存镜像，避免换源反而重拉。
 IMAGE_MIRROR_COUNTRY="${IMAGE_MIRROR_COUNTRY:-}"
-# 基础镜像：默认用你已缓存的这张（本地已存在则 docker pull 秒返回、不会重下）。
+# 基础镜像：默认用已缓存的这张（本地已存在则 docker pull 秒返回，不会重下）。
 BASE_IMAGE="${BASE_IMAGE:-gcr.io/k8s-minikube/kicbase:v0.0.50}"
 echo ">>> 预拉基础镜像 ${BASE_IMAGE}（本地已缓存则秒回，失败也不阻塞）"
 docker pull "${BASE_IMAGE}" || echo "  (pull 失败，本地已有镜像可忽略)"
 
-# 组装公共启动参数
+# 组装公共启动参数（不再需要扩展 apiserver NodePort 范围）
 COMMON_ARGS=(
   -p "${PROFILE}"
   --driver="${DRIVER}"
@@ -55,36 +87,39 @@ COMMON_ARGS=(
   --memory="${MEMORY}"
   --disk-size="${DISK}"
   --kubernetes-version=stable
-  --extra-config=apiserver.service-node-port-range=10000-40000
   --insecure-registry=""
 )
 [ -n "${IMAGE_MIRROR_COUNTRY}" ] && COMMON_ARGS+=( --image-mirror-country="${IMAGE_MIRROR_COUNTRY}" )
 [ -n "${BASE_IMAGE}" ] && COMMON_ARGS+=( --base-image="${BASE_IMAGE}" )
 
-echo ">>> 启动/复用 minikube（NodePort 范围扩展 + 19382 端口发布 + 国内镜像源）"
-# 若集群已存在，start 会沿用原有 extra-config；如需改范围需 delete 后重建。
-# --ports 需 minikube >= 1.33；旧版本不认识该 flag 会报错，届时降级为不带 --ports 并提示改用 systemd 转发。
-if ! minikube start "${COMMON_ARGS[@]}" --ports=19382:19382 ; then
+echo ">>> 启动/复用 minikube（发布宿主机端口 ${NODE_PORT} -> minikube 节点 ${NODE_PORT}）"
+# --ports 需 minikube >= 1.32/1.33；旧版本不认识该 flag 会报错，届时降级为不带 --ports 并提示改用 systemd 转发。
+if ! minikube start "${COMMON_ARGS[@]}" --ports="${NODE_PORT}:${NODE_PORT}"; then
     echo ">>> 带 --ports 启动失败，重试不带 --ports（若为资源/其它原因，请对照上面 minikube 的原始报错）"
     minikube start "${COMMON_ARGS[@]}" || {
-        echo "!!! 启动失败。若此前已用默认 NodePort 范围建过集群，请执行："
-        echo "    minikube delete -p ${PROFILE}  然后重跑本脚本"
+        echo "!!! 启动失败。请对照上方 minikube 原始报错排查。"
         exit 1
       }
-    echo "提示：已用不带 --ports 的方式启动。若 http://<服务器IP>:19382 访问不通（多为 minikube < 1.33 不支持 --ports），"
+    echo "提示：已用不带 --ports 的方式启动。若 http://<服务器IP>:${NODE_PORT} 访问不通（多为旧版 minikube 不支持 --ports），"
     echo "      请安装常驻转发单元： sudo cp k8s/tds-nodeport-forward.service /etc/systemd/system/ \\"
     echo "        sudo systemctl daemon-reload && sudo systemctl enable --now tds-nodeport-forward"
 fi
 
-echo ">>> 启用常用 addon（可选，metrics-server 便于 kubectl top）"
+echo ">>> 节点容器端口映射（应包含 ${NODE_PORT}；已有旧集群可能仍只映射旧端口 19382）："
+docker port "${PROFILE}" 2>/dev/null | grep -E "(^|[:.])${NODE_PORT}(/|$)" || \
+  echo "  (未发现 ${NODE_PORT} 映射：旧集群/旧版 minikube 请用 k8s/tds-nodeport-forward.service 兜底，或重建集群，见 k8s/README.md)"
+
+echo ">>> 启用常用 addon（metrics-server 便于 kubectl top）"
 minikube addons enable metrics-server -p "${PROFILE}" || true
 
 echo ">>> 节点资源与存储类："
 ${KCTL} get nodes -o wide
 ${KCTL} get storageclass
 
-cat <<'EOF'
->>> 完成。访问入口将在部署后为：  http://<minikube-ip>:19382
-    取 IP： minikube ip  或  minikube kubectl -- get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}'
-    docker driver 下若本机访问不到 19382，执行： minikube tunnel  或  minikube kubectl -- port-forward -n traffic-data-system svc/nginx 19382:19203
+cat <<EOF
+>>> 完成。部署后的访问入口：  http://<服务器IP>:${NODE_PORT}
+    取 IP： minikube ip -p ${PROFILE}  或  ${KCTL} get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}'
+    Linux 宿主机也可通过 minikube 节点 IP 访问： http://<minikube-ip>:${NODE_PORT}
+    注意：宿主机 19203/8082/13306/16379/5672/15672 等端口已被 docker-compose 容器占用，
+          k8s 内部服务不要用这些端口做 port-forward（README 第 6 节给了不冲突的本地端口示例）。
 EOF

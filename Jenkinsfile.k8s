@@ -79,7 +79,7 @@ pipeline {
                         ${KUBECTL} get nodes || true
                         exit 1
                     else
-                        echo ">>> 集群未运行，尝试拉起（NodePort 范围扩展 + 19382 端口发布 + 国内镜像源）"
+                        echo ">>> 集群未运行，尝试拉起（NodePort 30080 端口发布 + 国内镜像源）"
                         if [ -f "${K8S_DIR}/minikube-start.sh" ]; then
                             bash "${K8S_DIR}/minikube-start.sh" || echo ">>> start 脚本返回非零，继续用 get nodes 校验真实状态"
                         else
@@ -87,8 +87,7 @@ pipeline {
                             MC=$([ "${HC}" -gt 4 ] && echo 4 || echo "${HC}")
                             ${MINIKUBE} start \
                               --driver=docker --cpus="${MC}" --memory=8192 --disk-size=40000 \
-                              --extra-config=apiserver.service-node-port-range=10000-40000 \
-                              --image-mirror-country=cn --ports=19382:19382 || \
+                              --image-mirror-country=cn --ports=30080:30080 || \
                               echo ">>> start 返回非零，继续用 get nodes 校验真实状态"
                         fi
                         # 关键：只要节点实际可达就算通过（容器健康但 start 报 provisioning 超时的情况）
@@ -220,7 +219,7 @@ pipeline {
                     ${KUBECTL} -n ${NS} get pods -o wide
                     URL=$(${MINIKUBE} service nginx -n ${NS} --url 2>/dev/null | tail -n1 || true)
                     NODEIP=$(${KUBECTL} get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
-                    echo ">>> 访问入口: http://${NODEIP}:19382  (minikube service url: ${URL})"
+                    echo ">>> 访问入口: http://${NODEIP}:30080  (minikube service url: ${URL})"
                 '''
             }
         }

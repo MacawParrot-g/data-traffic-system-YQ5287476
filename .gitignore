@@ -24,3 +24,6 @@ Thumbs.db
 *.log
 tmp/
 temp/
+
+# === k8s 手动部署用的本地 Secret（含真实密码，禁止提交） ===
+k8s/secrets.local.yaml

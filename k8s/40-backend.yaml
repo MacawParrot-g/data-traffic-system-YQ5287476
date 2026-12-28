@@ -1,27 +1,41 @@
 # ============================================================
-# 后端 —— 2 副本 Deployment + ClusterIP Service
-# 应用监听 8082（application.yml），nginx 反代 backend:8082，故 Service 名必须为 backend、端口 8082。
-# 敏感配置通过 Secret `tds-secrets`，非敏感通过 ConfigMap `tds-config` 注入。
-# 镜像标签默认 :dev，Jenkins 会用 git short sha 渲染替换。
+# 后端 Spring Boot —— 2 副本 Deployment + ClusterIP Service
+#
+# 端口规划（依据服务器 `docker ps` 已占用端口）：
+#   宿主机 8082 已被 docker-compose 的 tds-backend 占用 → 本清单不向宿主机暴露任何端口。
+#   集群内部：Service `backend` 端口 8082 → 容器 8082。
+#   nginx.conf 反代 http://backend:8082，因此 Service 名必须为 backend。
+#   若需从宿主机访问后端（避免使用已占用的 8082）：
+#     minikube kubectl -- -n traffic-data-system port-forward --address 127.0.0.1 svc/backend 18082:8082
+#
+# 敏感配置走 Secret `tds-secrets`，非敏感配置走 ConfigMap `tds-config`。
+# 镜像 tag 默认 :dev，Jenkins 会用 git short sha 替换。
 # ============================================================
 apiVersion: v1
 kind: Service
 metadata:
   name: backend
   namespace: traffic-data-system
+  labels:
+    app: backend
+    app.kubernetes.io/component: api
 spec:
+  type: ClusterIP
   selector:
     app: backend
   ports:
     - name: http
       port: 8082
-      targetPort: 8082
+      targetPort: http
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: backend
   namespace: traffic-data-system
+  labels:
+    app: backend
+    app.kubernetes.io/component: api
 spec:
   replicas: 2
   revisionHistoryLimit: 5
@@ -37,10 +51,11 @@ spec:
     metadata:
       labels:
         app: backend
+        app.kubernetes.io/component: api
     spec:
       terminationGracePeriodSeconds: 45   # > spring.lifecycle.timeout-per-shutdown-phase(30s)
       affinity:
-        podAntiAffinity:                  # 尽量把两个后端分到其他节点（minikube 单节点时自动忽略）
+        podAntiAffinity:                  # 尽量把两个后端分到不同节点（minikube 单节点时自动退化为同节点）
           preferredDuringSchedulingIgnoredDuringExecution:
             - weight: 100
               podAffinityTerm:
@@ -56,26 +71,40 @@ spec:
             - name: http
               containerPort: 8082
           envFrom:
-            - secretRef: { name: tds-secrets }
-            - configMapRef: { name: tds-config }
+            - configMapRef:
+                name: tds-config
+            - secretRef:
+                name: tds-secrets
           resources:
-            requests: { cpu: "300m", memory: "640Mi" }
-            limits:   { cpu: "1",    memory: "1536Mi" }
+            requests:
+              cpu: 300m
+              memory: 640Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
           startupProbe:
-            tcpSocket: { port: 8082 }
+            tcpSocket:
+              port: http
             initialDelaySeconds: 20
             periodSeconds: 10
-            failureThreshold: 30    # 最多等 20+30*10=320s 启动
+            failureThreshold: 30    # 最多等待 20 + 30*10 = 320s 启动
           readinessProbe:
-            tcpSocket: { port: 8082 }
+            tcpSocket:
+              port: http
             periodSeconds: 10
             timeoutSeconds: 3
+            failureThreshold: 3
           livenessProbe:
-            tcpSocket: { port: 8082 }
+            tcpSocket:
+              port: http
             initialDelaySeconds: 10
             periodSeconds: 20
             timeoutSeconds: 3
             failureThreshold: 5
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]   # 等待 Service Endpoints 摘除后再停进程
           volumeMounts:
             - name: export
               mountPath: /data/export
@@ -86,12 +115,19 @@ spec:
             - name: logs
               mountPath: /data/logs
       volumes:
-        # 单节点 minikube：后端 2 副本需共享同一目录，用 hostPath 绕过 RWO 限制
+        # 单节点 minikube 下后端 2 副本需共享同一目录；默认 StorageClass 仅支持 RWO，
+        # 因此使用 hostPath（路径位于 minikube 节点容器内，随节点持久）。
         - name: export
-          hostPath: { path: /mnt/tds/export, type: DirectoryOrCreate }
+          hostPath:
+            path: /mnt/tds/export
+            type: DirectoryOrCreate
         - name: backup
-          hostPath: { path: /mnt/tds/backup, type: DirectoryOrCreate }
+          hostPath:
+            path: /mnt/tds/backup
+            type: DirectoryOrCreate
         - name: pyscript
-          hostPath: { path: /mnt/tds/pyscript, type: DirectoryOrCreate }
+          hostPath:
+            path: /mnt/tds/pyscript
+            type: DirectoryOrCreate
         - name: logs
           emptyDir: {}
