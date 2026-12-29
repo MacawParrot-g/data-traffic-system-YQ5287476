@@ -102,14 +102,16 @@ services:
     image: <你原来的 Jenkins 镜像>
     restart: unless-stopped
     network_mode: host            # ★ 新增：容器内 127.0.0.1 就是宿主机回环
+    # hostname: jenkins-tdm       # ★ 删除：host 网络下 Docker 不允许自定义 hostname，会报 conflicting options: hostname and the network mode
     environment:
       JENKINS_OPTS: "--httpPort=10517"   # ★ 原 8085（或 command 里的端口）改成 10517，访问地址仍是 http://<服务器IP>:10517
+      MINIKUBE_HOME: /opt/minikube-home  # ★ 与 Jenkinsfile.k8s / minikube-start.sh 保持一致
     # ports:                      # ★ 删除整段 10517:8085 映射（host 网络下无效，也不该再写）
     group_add:
       - "<宿主 docker 组真实 GID>"  # 保留原来的写法
     volumes:
       - jenkins_tdm_home:/var/jenkins_home
-      - jenkins_tdm_minikube_home:/opt/minikube-home   # 建议：持久化 minikube profile/证书，容器重建不丢
+      - jenkins_tdm_minikube_home:/opt/minikube-home   # ★ 必须挂在 /opt/minikube-home（MINIKUBE_HOME），不是 ~/.minikube
       - /var/run/docker.sock:/var/run/docker.sock
       # ...其余挂载（部署目录、/opt/jenkins-cache 等）原样保留
 volumes:
@@ -117,7 +119,7 @@ volumes:
   jenkins_tdm_minikube_home:
 ```
 
-如果是 `docker run` 启动的：加 `--network host`，去掉 `-p 10517:8085`，加 `-e JENKINS_OPTS="--httpPort=10517"`，其余不变。
+如果是 `docker run` 启动的：加 `--network host`，去掉 `-p 10517:8085` 和 `--hostname`，加 `-e JENKINS_OPTS="--httpPort=10517"`，其余不变。
 
 重建与清理旧半成品节点容器（之前失败留下的 `minikube` 容器从未 provision 成功，里面没有集群数据，可以放心删）：
 
@@ -224,7 +226,12 @@ curl -I http://127.0.0.1:30080/                          # 入口连通性（应
 - `nodePort 30080 已被占用` / `port is already allocated`：宿主机 30080 被其它进程占用，`ss -ltnp | grep 30080` 排查；或改端口（同时改 `50-nginx.yaml` 和 `minikube-start.sh`）。
 - `apply` 报 `provided port is already allocated`：说明旧 nginx Service 还占用原 NodePort 或与其它 Service 冲突，`get svc -A` 检查。
 - `http://<服务器IP>:30080` 不通但 `curl http://$(minikube ip):30080` 通：`--ports` 未生效，用第 6 节 systemd 转发兜底（先确认无进程占用 30080）。
-- Pod 镜像拉取失败：先 `minikube image load`；数据库/Redis 镜像（mysql:8.0、redis:7-alpine、rabbitmq:3-management）若节点内没有缓存，需要节点能联网拉取或提前 `docker pull` 后 `minikube image load`。
+- Pod 镜像拉取失败：先 `minikube image load`；数据库/Redis 镜像（mysql:8.0、redis:7-alpine、rabbitmq:3-management）若节点内没有缓存，需要节点能联网拉取或提前 `docker pull` 后 `minikube image load`。`Jenkinsfile.k8s` 第 4 阶段已会自动把宿主机已有的这三个镜像导入 minikube（`--image-mirror-country=cn` 只影响控制面/addon 镜像，工作负载镜像仍是节点内 containerd 直连 Docker Hub，国内经常拉不动）。
+- `rollout status statefulset/mysql --timeout=300s` 超时（`Waiting for 1 pods to be ready... error: timed out`）：
+  - 先在 Jenkins 失败日志末尾看 `[排障]` 输出，或手动执行 `minikube kubectl -- -n traffic-data-system get pods -o wide` / `describe pod mysql-0` / `get events --sort-by=.lastTimestamp`；
+  - 若 `describe pod` 事件是 `Failed to pull image "mysql:8.0"` / `ImagePullBackOff`：按上一条在宿主机 `docker pull mysql:8.0 redis:7-alpine rabbitmq:3-management` 后 `minikube image load` 对应镜像，再删除卡住的 Pod（`minikube kubectl -- -n traffic-data-system delete pod mysql-0 redis-0 rabbitmq-0`）让其用本地镜像重建；
+  - 若 Pod 一直是 `Pending`/`ContainerCreating`、`describe node` 显示 `NotReady`：看 `minikube kubectl -- -n kube-system get pods -o wide` 与 `minikube logs --problems`，多为 CNI/kubelet 未就绪（刚启动需等 10~60 秒；持续 NotReady 则检查节点容器日志）。
+- 启动时出现 `! Image was not built for the current minikube version. Expected minikube version: v1.38.1 -> Actual minikube version: v1.39.0`：是本地缓存的 `kicbase:v0.0.50` 与 minikube CLI v1.39.0 的版本提示，集群可正常 provision，可忽略；首次 `minikube start --ports` 偶发 `K8S_INSTALL_FAILED ... kubelet.sha256 ... 404` 是阿里云镜像源瞬时问题，脚本不带 `--ports` 的重试会复用已创建的节点容器（30080 映射仍在）并成功。
 
 ## 8. 持久化与 pyscript
 

@@ -97,6 +97,14 @@ pipeline {
                         fi
                     fi
                     ${KUBECTL} get nodes -o wide
+                    echo ">>> 等待节点 Ready（刚 provision 完时短暂 NotReady 属正常，CNI/kubelet 启动 10~60 秒）"
+                    if ! ${KUBECTL} wait --for=condition=Ready node --all --timeout=180s; then
+                        echo "!!! 节点 180s 内仍未 Ready，后续 Pod 无法调度，提前失败。排查命令："
+                        echo "    minikube kubectl -- describe node minikube"
+                        echo "    minikube kubectl -- -n kube-system get pods -o wide"
+                        echo "    minikube logs --problems"
+                        exit 1
+                    fi
                 '''
             }
         }
@@ -142,8 +150,19 @@ pipeline {
                     ${MINIKUBE} image load myapp-backend:dev
                     ${MINIKUBE} image load ${NGINX_IMAGE}
                     ${MINIKUBE} image load tds-nginx:dev
+                    # 基础中间件镜像：minikube 节点内的 containerd 直连 Docker Hub 在国内经常拉不动
+                    # （mysql/redis/rabbitmq Pod 会 ImagePullBackOff，导致 rollout status 300s 超时）。
+                    # 宿主机 docker 已有的话直接导入节点，Pod 用本地镜像启动（镜像 tag 非 latest，默认 IfNotPresent）。
+                    for img in mysql:8.0 redis:7-alpine rabbitmq:3-management; do
+                        if docker image inspect "$img" >/dev/null 2>&1; then
+                            echo ">>> 导入基础镜像到 minikube: $img"
+                            ${MINIKUBE} image load "$img"
+                        else
+                            echo "!!! 宿主机没有 $img，请先 docker pull $img 后再重跑；否则节点内可能拉取失败"
+                        fi
+                    done
                     echo ">>> minikube 节点内镜像："
-                    ${MINIKUBE} image ls | grep -E "myapp-backend|tds-nginx" || true
+                    ${MINIKUBE} image ls | grep -E "myapp-backend|tds-nginx|mysql|redis|rabbitmq" || true
                 '''
             }
         }
@@ -242,7 +261,23 @@ pipeline {
                 rm -rf ${RENDER_DIR} || true
             '''
         }
-        failure { echo '❌ K8s 流水线执行失败' }
+        failure {
+            echo '❌ K8s 流水线执行失败'
+            sh '''
+                KCTL="minikube kubectl --"
+                echo ">>> [排障] 节点状态："
+                ${KCTL} get nodes -o wide || true
+                echo ">>> [排障] traffic-data-system Pod 状态："
+                ${KCTL} -n ${NS} get pods -o wide || true
+                echo ">>> [排障] 各 Pod describe 末尾 25 行（重点看 Events / Image / Probe）："
+                ${KCTL} -n ${NS} get pods --no-headers 2>/dev/null | while read -r name rest; do
+                    echo "--- pod/$name ---"
+                    ${KCTL} -n ${NS} describe pod "$name" 2>&1 | tail -n 25 || true
+                done
+                echo ">>> [排障] 近期事件："
+                ${KCTL} -n ${NS} get events --sort-by=.lastTimestamp 2>&1 | tail -n 25 || true
+            '''
+        }
         success { echo "✅ K8s 部署成功，镜像标签: ${env.GIT_SHA}" }
     }
 }

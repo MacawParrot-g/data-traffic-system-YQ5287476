@@ -201,7 +201,7 @@
 
     <!-- ==================== 登录设置 ==================== -->
     <div v-show="activeTab === 'login'" class="setting-panel">
-      <section class="login-card">
+      <section class="login-policy-card">
         <div class="auto-flow-head">
           <span class="setting-eyebrow">LOGIN TOKEN</span>
           <h3 class="auto-flow-title">登录令牌策略</h3>
@@ -350,7 +350,7 @@
         </div>
       </section>
 
-      <section class="login-card danger-card">
+      <section class="login-policy-card danger-card">
         <div class="auto-flow-head">
           <span class="setting-eyebrow danger-eyebrow">DANGER ZONE</span>
           <h3 class="auto-flow-title">清空所有登录令牌</h3>
@@ -679,7 +679,11 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 22px;
-  max-width: 1080px;
+  width: 100%;
+  max-width: 1400px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 0 20px 40px;
 }
 .setting-hero {
   padding: 22px 24px;
@@ -981,6 +985,12 @@ onUnmounted(() => {
 :root[data-theme="glass"] .auto-flow-toggle input:not(:checked) + .toggle-track { background: rgba(70, 82, 98, 0.4); }
 :root[data-theme="glass"] .auto-flow-toggle input:not(:checked) + .toggle-track i { background: #ffffff; }
 
+@media (max-width: 700px) {
+  .setting-page { padding: 0 14px 28px; }
+}
+@media (max-width: 480px) {
+  .setting-page { padding-inline: 10px; }
+}
 @media (max-width: 640px) {
   .auto-flow-card { flex-direction: column; gap: 16px; }
   .setting-tabs { display: flex; width: 100%; }
@@ -1036,7 +1046,7 @@ onUnmounted(() => {
 .poll-apply-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* ===== 登录设置 ===== */
-.login-card,
+.login-policy-card,
 .token-card {
   padding: 22px 24px;
   border: 1px solid var(--border-color);
@@ -1044,8 +1054,8 @@ onUnmounted(() => {
   background: var(--bg-card);
   box-shadow: var(--shadow-sm);
 }
-.login-card .auto-flow-desc:last-child,
-.login-card .auto-flow-steps:last-child { margin-bottom: 0; }
+.login-policy-card .auto-flow-desc:last-child,
+.login-policy-card .auto-flow-steps:last-child { margin-bottom: 0; }
 
 .login-stats {
   display: grid;

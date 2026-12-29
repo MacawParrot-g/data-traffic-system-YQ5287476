@@ -42,12 +42,22 @@ echo ">>> MINIKUBE_HOME=${MINIKUBE_HOME}"
 # 等端口发布到宿主机 127.0.0.1 的随机端口，随后 CLI 通过 127.0.0.1:<port> 去 SSH 做 provision。
 # 如果本脚本跑在 bridge 网络的容器里（例如没开 host 网络的 jenkins-tdm），容器内的 127.0.0.1
 # 是它自己的回环，会一直 connection refused，重试约 22 分钟才报 GUEST_PROVISION。这里提前快速失败。
-if command -v docker >/dev/null 2>&1; then
-  SELF_NETMODE="$(docker inspect -f '{{.HostConfig.NetworkMode}}' "${HOSTNAME:-}" 2>/dev/null || true)"
-  if [ -n "${SELF_NETMODE}" ] && [ "${SELF_NETMODE}" != "host" ]; then
-    echo "!!! 检测到当前环境是 Docker 容器且网络模式为 ${SELF_NETMODE}（不是 host），minikube docker 驱动无法完成节点 SSH provision。"
+if [ -f /.dockerenv ]; then
+  SELF_NETMODE="$(command -v docker >/dev/null 2>&1 && docker inspect -f '{{.HostConfig.NetworkMode}}' "${HOSTNAME:-}" 2>/dev/null || true)"
+  SELF_IS_HOST_NET=0
+  if [ "${SELF_NETMODE}" = "host" ]; then
+    SELF_IS_HOST_NET=1
+  elif [ -z "${SELF_NETMODE}" ]; then
+    # host 网络下 Docker 不允许自定义 hostname，容器内 HOSTNAME 是宿主机名、inspect 不到自己；
+    # 此时用网络接口特征兜底：host 网络能看到宿主的 docker0 / br-xxx / veth 接口，普通 bridge 容器只有 lo + eth0。
+    if ls /sys/class/net 2>/dev/null | grep -Eq '^(docker0|br-[0-9a-f]+|veth)'; then
+      SELF_IS_HOST_NET=1
+    fi
+  fi
+  if [ "${SELF_IS_HOST_NET}" != "1" ]; then
+    echo "!!! 检测到当前环境是 Docker 容器且不是 host 网络（网络模式：${SELF_NETMODE:-未知}），minikube docker 驱动无法完成节点 SSH provision。"
     echo "    现象：宿主机 ss -ltnp 能看到 127.0.0.1:<随机端口> 在 LISTEN，但流水线里反复 dial tcp 127.0.0.1:<端口>: connect: connection refused。"
-    echo "    修复：给 Jenkins 容器加 network_mode: host，并去掉 ports 映射、改 JENKINS_OPTS=--httpPort=10517 后重建容器，"
+    echo "    修复：给 Jenkins 容器加 network_mode: host，去掉 ports 映射和自定义 hostname，改 JENKINS_OPTS=--httpPort=10517 后重建容器，"
     echo "          然后清掉旧的半成品节点容器（docker rm -f ${PROFILE}）再重新执行本脚本。详见 k8s/README.md 第 2.2 节。"
     exit 1
   fi
