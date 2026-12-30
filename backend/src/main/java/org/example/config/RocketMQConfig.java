@@ -27,16 +27,17 @@ public class RocketMQConfig {
     private static final Logger log = LoggerFactory.getLogger(RocketMQConfig.class);
 
     // ===== Topic / 消费组 / 生产者组命名（与 RabbitMQ 侧的 5 类消息一一对应） =====
-    // 本期仅 INSERT 生效；其余常量先行占位，第三步接入。
     public static final String TOPIC_RECORD_INSERT = "TDM_RECORD_INSERT";
     public static final String GID_RECORD_INSERT   = "GID_TDM_RECORD_INSERT";
     public static final String PID_TDM_BACKEND     = "PID_TDM_BACKEND";
 
-    // 预留（第三步）：
-    // public static final String TOPIC_RECORD_UPDATE = "TDM_RECORD_UPDATE";
-    // public static final String GID_RECORD_UPDATE   = "GID_TDM_RECORD_UPDATE";
-    // public static final String TOPIC_RECORD_DELETE = "TDM_RECORD_DELETE";
-    // public static final String GID_RECORD_DELETE   = "GID_TDM_RECORD_DELETE";
+    // 第三步批次1：update / delete
+    public static final String TOPIC_RECORD_UPDATE = "TDM_RECORD_UPDATE";
+    public static final String GID_RECORD_UPDATE   = "GID_TDM_RECORD_UPDATE";
+    public static final String TOPIC_RECORD_DELETE = "TDM_RECORD_DELETE";
+    public static final String GID_RECORD_DELETE   = "GID_TDM_RECORD_DELETE";
+
+    // 预留（第三步批次2）：
     // public static final String TOPIC_EXPORT        = "TDM_EXPORT";
     // public static final String GID_EXPORT          = "GID_TDM_EXPORT";
     // public static final String TOPIC_AUDIT         = "TDM_AUDIT";

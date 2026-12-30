@@ -8,6 +8,7 @@ import org.example.mapper.GeneranMapper;
 import org.example.mq.RecordMessageProducer;
 import org.example.mq.RecordOperateMessageProducer;
 import org.example.mq.RocketRecordMessageProducer;
+import org.example.mq.RocketRecordOperateMessageProducer;
 import org.example.service.AppIdService;
 import org.example.service.DatabaseService;
 import org.example.service.GradeService;
@@ -45,7 +46,7 @@ public class DatabaseServiceImpl implements DatabaseService, CommandLineRunner {
     @Autowired(required = false)
     private RecordMessageProducer recordMessageProducer;
 
-    @Autowired
+    @Autowired(required = false)
     private RecordOperateMessageProducer recordOperateMessageProducer;
 
     @Autowired
@@ -54,6 +55,9 @@ public class DatabaseServiceImpl implements DatabaseService, CommandLineRunner {
     // ===== RocketMQ INSERT 链路（仅 provider=rocketmq 时这些 Bean 存在） =====
     @Autowired(required = false)
     private RocketRecordMessageProducer rocketRecordMessageProducer;
+
+    @Autowired(required = false)
+    private RocketRecordOperateMessageProducer rocketRecordOperateMessageProducer;
 
     @Autowired(required = false)
     private DefaultMQProducer tdsRocketProducer;
@@ -393,7 +397,16 @@ public class DatabaseServiceImpl implements DatabaseService, CommandLineRunner {
 
     @Override
     public void submitUpdateAsync(TestStatic record) {
-        if (rabbitAvailable.get()) {
+        if ("rocketmq".equals(mqProvider)) {
+            if (rocketRecordOperateMessageProducer != null && rocketAvailable.get()) {
+                boolean sent = rocketRecordOperateMessageProducer.sendUpdateMessage(record);
+                if (sent) {
+                    return;
+                }
+                log.warn("⚠️ RocketMQ投递失败，触发运行时降级，本次改为MySQL直连更新, hash: {}", record.getHash());
+                rocketAvailable.set(false);
+            }
+        } else if (rabbitAvailable.get() && recordOperateMessageProducer != null) {
             boolean sent = recordOperateMessageProducer.sendUpdateMessage(record);
             if (sent) {
                 return;
@@ -412,7 +425,16 @@ public class DatabaseServiceImpl implements DatabaseService, CommandLineRunner {
 
     @Override
     public void submitDeleteAsync(String hash) {
-        if (rabbitAvailable.get()) {
+        if ("rocketmq".equals(mqProvider)) {
+            if (rocketRecordOperateMessageProducer != null && rocketAvailable.get()) {
+                boolean sent = rocketRecordOperateMessageProducer.sendDeleteMessage(hash);
+                if (sent) {
+                    return;
+                }
+                log.warn("⚠️ RocketMQ投递失败，触发运行时降级，本次改为MySQL直连删除, hash: {}", hash);
+                rocketAvailable.set(false);
+            }
+        } else if (rabbitAvailable.get() && recordOperateMessageProducer != null) {
             boolean sent = recordOperateMessageProducer.sendDeleteMessage(hash);
             if (sent) {
                 return;

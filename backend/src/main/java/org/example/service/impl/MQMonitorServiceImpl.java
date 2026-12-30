@@ -39,24 +39,28 @@ public class MQMonitorServiceImpl implements MQMonitorService {
             boolean rocket = "rocketmq".equals(mqProvider);
             List<Map<String, Object>> queues = new ArrayList<>();
             if (rocket) {
-                // INSERT 走 RocketMQ：积压查消费组 diff，死信查 %DLQ%GID Topic 体量
-                queues.add(buildRocketInsertInfo("Insert 队列",
-                        RocketMQConfig.TOPIC_RECORD_INSERT, RocketMQConfig.GID_RECORD_INSERT, false));
+                // INSERT/UPDATE/DELETE 走 RocketMQ：积压查消费组 diff
+                queues.add(buildRocketQueueInfo("Insert 队列", RocketMQConfig.TOPIC_RECORD_INSERT, RocketMQConfig.GID_RECORD_INSERT, false));
+                queues.add(buildRocketQueueInfo("Update 队列", RocketMQConfig.TOPIC_RECORD_UPDATE, RocketMQConfig.GID_RECORD_UPDATE, false));
+                queues.add(buildRocketQueueInfo("Delete 队列", RocketMQConfig.TOPIC_RECORD_DELETE, RocketMQConfig.GID_RECORD_DELETE, false));
             } else {
                 queues.add(buildQueueInfo("Insert 队列", RabbitMQConfig.RECORD_QUEUE, RabbitMQConfig.RECORD_EXCHANGE));
+                queues.add(buildQueueInfo("Update 队列", RabbitMQConfig.UPDATE_QUEUE, RabbitMQConfig.UPDATE_EXCHANGE));
+                queues.add(buildQueueInfo("Delete 队列", RabbitMQConfig.DELETE_QUEUE, RabbitMQConfig.DELETE_EXCHANGE));
             }
-            queues.add(buildQueueInfo("Update 队列", RabbitMQConfig.UPDATE_QUEUE, RabbitMQConfig.UPDATE_EXCHANGE));
-            queues.add(buildQueueInfo("Delete 队列", RabbitMQConfig.DELETE_QUEUE, RabbitMQConfig.DELETE_EXCHANGE));
+            // Export / Audit 仍走 RabbitMQ（批次2再迁）
             queues.add(buildQueueInfo("Export 队列", RabbitMQConfig.EXPORT_QUEUE, RabbitMQConfig.EXPORT_EXCHANGE));
             queues.add(buildQueueInfo("Audit 队列", RabbitMQConfig.AUDIT_QUEUE, RabbitMQConfig.AUDIT_EXCHANGE));
             if (rocket) {
-                queues.add(buildRocketInsertInfo("Insert DLQ",
-                        RocketMQConfig.dlqTopicOf(RocketMQConfig.GID_RECORD_INSERT), null, true));
+                // 死信查 %DLQ%GID Topic 体量（broker 内置，替代手工 DLX/DLQ）
+                queues.add(buildRocketQueueInfo("Insert DLQ", RocketMQConfig.dlqTopicOf(RocketMQConfig.GID_RECORD_INSERT), null, true));
+                queues.add(buildRocketQueueInfo("Update DLQ", RocketMQConfig.dlqTopicOf(RocketMQConfig.GID_RECORD_UPDATE), null, true));
+                queues.add(buildRocketQueueInfo("Delete DLQ", RocketMQConfig.dlqTopicOf(RocketMQConfig.GID_RECORD_DELETE), null, true));
             } else {
                 queues.add(buildQueueInfo("Insert DLQ", RabbitMQConfig.DLQ_QUEUE, RabbitMQConfig.DLX_EXCHANGE));
+                queues.add(buildQueueInfo("Update DLQ", RabbitMQConfig.UPDATE_DLQ_QUEUE, RabbitMQConfig.UPDATE_DLX_EXCHANGE));
+                queues.add(buildQueueInfo("Delete DLQ", RabbitMQConfig.DELETE_DLQ_QUEUE, RabbitMQConfig.DELETE_DLX_EXCHANGE));
             }
-            queues.add(buildQueueInfo("Update DLQ", RabbitMQConfig.UPDATE_DLQ_QUEUE, RabbitMQConfig.UPDATE_DLX_EXCHANGE));
-            queues.add(buildQueueInfo("Delete DLQ", RabbitMQConfig.DELETE_DLQ_QUEUE, RabbitMQConfig.DELETE_DLX_EXCHANGE));
 
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("queues", queues);
@@ -94,11 +98,12 @@ public class MQMonitorServiceImpl implements MQMonitorService {
     }
 
     /**
-     * RocketMQ 版队列信息：INSERT 实时积压查消费组 diff，死信查 %DLQ%GID Topic 体量。
-     * 用 var + 推断 lambda 规避 OffsetWrapper/QueueOffsetData 的显式包路径依赖；
+     * RocketMQ 版队列信息：实时队列积压查消费组 diff（brokerOffset-consumerOffset），
+     * 死信查 %DLQ%GID Topic 体量（maxOffset-minOffset）。
+     * 用 var + 推断 lambda 规避 OffsetWrapper/TopicOffset 的显式包路径依赖；
      * 任何查询异常都降级为 status=unknown，绝不让整页监控崩掉。
      */
-    private Map<String, Object> buildRocketInsertInfo(String label, String topic, String consumerGroup, boolean isDlq) {
+    private Map<String, Object> buildRocketQueueInfo(String label, String topic, String consumerGroup, boolean isDlq) {
         Map<String, Object> info = new LinkedHashMap<>();
         info.put("label", label);
         info.put("queueName", topic);

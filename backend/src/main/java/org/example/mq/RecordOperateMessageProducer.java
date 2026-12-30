@@ -9,9 +9,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Component
+@ConditionalOnProperty(name = "tds.mq.provider", havingValue = "rabbitmq", matchIfMissing = true)
 public class RecordOperateMessageProducer {
 
     private static final Logger log = LoggerFactory.getLogger(RecordOperateMessageProducer.class);
