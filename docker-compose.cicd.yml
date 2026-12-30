@@ -77,7 +77,8 @@ services:
     ports:
       - "9876:9876"          # 仅本机回环，供宿主机 mqadmin 排障
     volumes:
-      - ./persistent-data/rocketmq/namesrv-logs:/home/rocketmq/logs
+      # 用 named volume：首次创建时继承镜像内声明属主（uid=3000 rocketmq），避免 bind mount 权限坑
+      - rocketmq-namesrv-logs:/home/rocketmq/logs
     networks:
       - traffic-data-system-dev-net
     healthcheck:
@@ -98,8 +99,10 @@ services:
     ports:
       - "10911:10911"        # remoting 端口；VIP(10909)/HA(10912) 仅走内网服务名
     volumes:
+      # broker.conf 是单文件只读挂载，保留 bind mount（Jenkinsfile 已把 config/ 铺到部署目录）
       - ./config/rocketmq/broker.conf:/home/rocketmq/broker.conf:ro
-      - ./persistent-data/rocketmq/broker-store:/home/rocketmq/store
+      # store 是数据写入目录，改用 named volume：首次创建时继承镜像内声明属主（uid=3000 rocketmq）
+      - rocketmq-broker-store:/home/rocketmq/store
     depends_on:
       rocketmq-namesrv:
         condition: service_healthy
@@ -173,3 +176,9 @@ services:
 networks:
   traffic-data-system-dev-net:
     driver: bridge
+
+volumes:
+  # RocketMQ named volumes：由 Docker 管理生命周期，首次创建继承镜像内声明属主（uid=3000）
+  # 备份/迁移：docker volume backup 或 tar；删除：docker volume rm <name>
+  rocketmq-namesrv-logs:
+  rocketmq-broker-store:
