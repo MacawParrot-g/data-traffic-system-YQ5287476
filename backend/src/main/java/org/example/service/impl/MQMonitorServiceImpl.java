@@ -1,13 +1,16 @@
 // 文件路径: src/main/java/org/example/service/impl/MQMonitorServiceImpl.java
 package org.example.service.impl;
 
+import org.apache.rocketmq.tools.admin.DefaultMQAdminExt;
 import org.example.common.Result;
 import org.example.config.RabbitMQConfig;
+import org.example.config.RocketMQConfig;
 import org.example.service.MQMonitorService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import java.util.*;
@@ -24,16 +27,34 @@ public class MQMonitorServiceImpl implements MQMonitorService {
     @Autowired
     private RedisTemplate<String, Object> redisTemplate;
 
+    @Autowired(required = false)
+    private DefaultMQAdminExt tdsRocketAdmin;
+
+    @Value("${tds.mq.provider:rabbitmq}")
+    private String mqProvider;
+
     @Override
     public Result getQueueOverview() {
         try {
+            boolean rocket = "rocketmq".equals(mqProvider);
             List<Map<String, Object>> queues = new ArrayList<>();
-            queues.add(buildQueueInfo("Insert 队列", RabbitMQConfig.RECORD_QUEUE, RabbitMQConfig.RECORD_EXCHANGE));
+            if (rocket) {
+                // INSERT 走 RocketMQ：积压查消费组 diff，死信查 %DLQ%GID Topic 体量
+                queues.add(buildRocketInsertInfo("Insert 队列",
+                        RocketMQConfig.TOPIC_RECORD_INSERT, RocketMQConfig.GID_RECORD_INSERT, false));
+            } else {
+                queues.add(buildQueueInfo("Insert 队列", RabbitMQConfig.RECORD_QUEUE, RabbitMQConfig.RECORD_EXCHANGE));
+            }
             queues.add(buildQueueInfo("Update 队列", RabbitMQConfig.UPDATE_QUEUE, RabbitMQConfig.UPDATE_EXCHANGE));
             queues.add(buildQueueInfo("Delete 队列", RabbitMQConfig.DELETE_QUEUE, RabbitMQConfig.DELETE_EXCHANGE));
             queues.add(buildQueueInfo("Export 队列", RabbitMQConfig.EXPORT_QUEUE, RabbitMQConfig.EXPORT_EXCHANGE));
             queues.add(buildQueueInfo("Audit 队列", RabbitMQConfig.AUDIT_QUEUE, RabbitMQConfig.AUDIT_EXCHANGE));
-            queues.add(buildQueueInfo("Insert DLQ", RabbitMQConfig.DLQ_QUEUE, RabbitMQConfig.DLX_EXCHANGE));
+            if (rocket) {
+                queues.add(buildRocketInsertInfo("Insert DLQ",
+                        RocketMQConfig.dlqTopicOf(RocketMQConfig.GID_RECORD_INSERT), null, true));
+            } else {
+                queues.add(buildQueueInfo("Insert DLQ", RabbitMQConfig.DLQ_QUEUE, RabbitMQConfig.DLX_EXCHANGE));
+            }
             queues.add(buildQueueInfo("Update DLQ", RabbitMQConfig.UPDATE_DLQ_QUEUE, RabbitMQConfig.UPDATE_DLX_EXCHANGE));
             queues.add(buildQueueInfo("Delete DLQ", RabbitMQConfig.DELETE_DLQ_QUEUE, RabbitMQConfig.DELETE_DLX_EXCHANGE));
 
@@ -68,6 +89,47 @@ public class MQMonitorServiceImpl implements MQMonitorService {
         if (type != null) {
             Long dlqSize = redisTemplate.opsForList().size(DLQ_RECORDS_KEY_PREFIX + type);
             info.put("dlqRecordCount", dlqSize != null ? dlqSize : 0);
+        }
+        return info;
+    }
+
+    /**
+     * RocketMQ 版队列信息：INSERT 实时积压查消费组 diff，死信查 %DLQ%GID Topic 体量。
+     * 用 var + 推断 lambda 规避 OffsetWrapper/QueueOffsetData 的显式包路径依赖；
+     * 任何查询异常都降级为 status=unknown，绝不让整页监控崩掉。
+     */
+    private Map<String, Object> buildRocketInsertInfo(String label, String topic, String consumerGroup, boolean isDlq) {
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("label", label);
+        info.put("queueName", topic);
+        info.put("exchange", "rocketmq");
+        if (tdsRocketAdmin == null) {
+            info.put("messageCount", -1);
+            info.put("status", "unknown");
+            info.put("error", "RocketMQ admin 未就绪");
+            return info;
+        }
+        try {
+            long count;
+            if (isDlq) {
+                var stats = tdsRocketAdmin.examineTopicStats(topic);
+                count = (stats == null || stats.getOffsetTable() == null) ? 0L
+                        : stats.getOffsetTable().values().stream()
+                                .mapToLong(q -> q.getMaxOffset() - q.getMinOffset())
+                                .sum();
+            } else {
+                var cs = tdsRocketAdmin.examineConsumeStats(consumerGroup);
+                count = (cs == null || cs.getOffsetTable() == null) ? 0L
+                        : cs.getOffsetTable().values().stream()
+                                .mapToLong(w -> w.getBrokerOffset() - w.getConsumerOffset())
+                                .sum();
+            }
+            info.put("messageCount", count);
+            info.put("status", "healthy");
+        } catch (Exception e) {
+            info.put("messageCount", -1);
+            info.put("status", "unknown");
+            info.put("error", e.getMessage());
         }
         return info;
     }

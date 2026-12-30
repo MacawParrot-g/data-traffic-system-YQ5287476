@@ -27,6 +27,7 @@ pipeline {
 
     parameters {
         choice(name: 'DEPLOY_SCOPE', choices: ['all', 'backend', 'frontend'], description: '选择部署范围')
+        choice(name: 'MQ_PROVIDER', choices: ['rabbitmq', 'rocketmq'], description: 'record INSERT 走哪个消息队列（迁移开关；本期仅 INSERT 受影响，默认 rabbitmq 与迁移前一致）')
     }
 
     stages {
@@ -133,6 +134,8 @@ pipeline {
                                 RABBITMQ_PASSWORD=${RABBITMQ_PWD}
                                 UPSTREAM_BASE_URL=${UPSTREAM_URL}
                                 DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY_VAL}
+                                MQ_PROVIDER=${params.MQ_PROVIDER}
+                                ROCKETMQ_NAME_SERVER=rocketmq-namesrv:9876
                                 ENVEOF
                                 """
                                                     sh "chmod 600 ${DEPLOY_DIR}/.env"

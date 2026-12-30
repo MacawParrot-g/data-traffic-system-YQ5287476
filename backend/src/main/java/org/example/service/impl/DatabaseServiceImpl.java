@@ -1,11 +1,13 @@
 package org.example.service.impl;
 
+import org.apache.rocketmq.client.producer.DefaultMQProducer;
 import org.example.common.DataViewType;
 import org.example.common.Result;
 import org.example.entity.TestStatic;
 import org.example.mapper.GeneranMapper;
 import org.example.mq.RecordMessageProducer;
 import org.example.mq.RecordOperateMessageProducer;
+import org.example.mq.RocketRecordMessageProducer;
 import org.example.service.AppIdService;
 import org.example.service.DatabaseService;
 import org.example.service.GradeService;
@@ -14,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -39,7 +42,7 @@ public class DatabaseServiceImpl implements DatabaseService, CommandLineRunner {
     @Autowired
     private GeneranMapper generanMapper;
 
-    @Autowired
+    @Autowired(required = false)
     private RecordMessageProducer recordMessageProducer;
 
     @Autowired
@@ -47,6 +50,16 @@ public class DatabaseServiceImpl implements DatabaseService, CommandLineRunner {
 
     @Autowired
     private ConnectionFactory rabbitConnectionFactory;
+
+    // ===== RocketMQ INSERT 链路（仅 provider=rocketmq 时这些 Bean 存在） =====
+    @Autowired(required = false)
+    private RocketRecordMessageProducer rocketRecordMessageProducer;
+
+    @Autowired(required = false)
+    private DefaultMQProducer tdsRocketProducer;
+
+    @Value("${tds.mq.provider:rabbitmq}")
+    private String mqProvider;
 
     @Autowired
     private GradeService gradeService;
@@ -64,6 +77,10 @@ public class DatabaseServiceImpl implements DatabaseService, CommandLineRunner {
 
 
     private final AtomicBoolean rabbitAvailable = new AtomicBoolean(false);
+
+    // RocketMQ INSERT 可用性：生产者 start() 在 Bean 初始化即完成、broker 已由 Dashboard 确认在线，
+    // 故乐观初始化为 true；运行期发送失败则置 false 降级 MySQL 直连，定时探活再复活。
+    private final AtomicBoolean rocketAvailable = new AtomicBoolean(true);
 
     private String generateHash(TestStatic record) {
         try {
@@ -246,6 +263,29 @@ public class DatabaseServiceImpl implements DatabaseService, CommandLineRunner {
         }
     }
 
+    @Scheduled(fixedDelay = 30000, initialDelay = 30000)
+    public void scheduledRocketMQCheck() {
+        if ("rocketmq".equals(mqProvider) && !rocketAvailable.get()) {
+            checkRocketMQConnection();
+        }
+    }
+
+    private void checkRocketMQConnection() {
+        if (tdsRocketProducer == null) {
+            return;
+        }
+        try {
+            // 拉取 Topic 路由会真实触达 namesrv + broker；成功即认为 RocketMQ 恢复可用
+            tdsRocketProducer.fetchPublishMessageQueues(
+                    org.example.config.RocketMQConfig.TOPIC_RECORD_INSERT);
+            rocketAvailable.set(true);
+            log.info("✅ RocketMQ连接正常，record INSERT 模式：异步消息队列");
+        } catch (Exception e) {
+            rocketAvailable.set(false);
+            log.warn("⚠️ RocketMQ连接异常，record INSERT 保持降级为MySQL直连。原因: {}", e.getMessage());
+        }
+    }
+
     private void checkRabbitMQConnection() {
         log.info("正在检测RabbitMQ连接...");
         try {
@@ -327,7 +367,20 @@ public class DatabaseServiceImpl implements DatabaseService, CommandLineRunner {
         String hash = generateUniqueHash(record);
         record.setHash(hash);
 
-        if (rabbitAvailable.get()) {
+        if ("rocketmq".equals(mqProvider)) {
+            if (rocketRecordMessageProducer != null && rocketAvailable.get()) {
+                boolean sent = rocketRecordMessageProducer.sendInsertMessage(record);
+                if (sent) {
+                    return;
+                }
+                log.warn("⚠️ RocketMQ投递失败，触发运行时降级，本次改为MySQL直连入库, URL: {}", record.getUrl());
+                rocketAvailable.set(false);
+            }
+            directInsert(record);
+            return;
+        }
+
+        if (rabbitAvailable.get() && recordMessageProducer != null) {
             boolean sent = recordMessageProducer.sendInsertMessage(record);
             if (sent) {
                 return;

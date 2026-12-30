@@ -1,3 +1,17 @@
+# ===================================================================
+# MQ 迁移开关（RabbitMQ → RocketMQ 并存期）
+# provider=rabbitmq（默认，行为与迁移前完全一致）/ rocketmq（record INSERT 走 RocketMQ）
+# 回滚：把 MQ_PROVIDER 改回 rabbitmq 重启即可，两套代码都在，互不删除。
+# 本期只有 record INSERT 受此开关控制，update/delete/export/audit 仍固定走 RabbitMQ。
+# ===================================================================
+tds:
+  mq:
+    provider: ${MQ_PROVIDER:rabbitmq}
+
+# 原生 rocketmq-client 用这个自定义前缀（非 spring.rocketmq，避免依赖 starter 自动配置）
+rocketmq:
+  name-server: ${ROCKETMQ_NAME_SERVER:rocketmq-namesrv:9876}
+
 spring:
   rabbitmq:
     host: rabbitmq
