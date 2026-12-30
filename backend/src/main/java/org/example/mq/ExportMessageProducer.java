@@ -6,16 +6,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Component
-public class ExportMessageProducer {
+@ConditionalOnProperty(name = "tds.mq.provider", havingValue = "rabbitmq", matchIfMissing = true)
+public class ExportMessageProducer implements ExportMessageSender {
 
     private static final Logger log = LoggerFactory.getLogger(ExportMessageProducer.class);
 
     @Autowired
     private RabbitTemplate rabbitTemplate;
 
+    @Override
     public boolean sendExportMessage(ExportMessage message) {
         try {
             rabbitTemplate.convertAndSend(

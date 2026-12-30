@@ -138,7 +138,7 @@ import org.example.common.Result;
 import org.example.entity.ExportMessage;
 import org.example.entity.TestStatic;
 import org.example.mapper.GeneranMapper;
-import org.example.mq.ExportMessageProducer;
+import org.example.mq.ExportMessageSender;
 import org.example.service.ExportService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
@@ -172,7 +172,7 @@ public class ExportServiceImpl implements ExportService {
     private GeneranMapper generanMapper;
 
     @Autowired
-    private ExportMessageProducer exportMessageProducer;
+    private ExportMessageSender exportMessageProducer;
 
     @Autowired
     private RedisTemplate<String, Object> redisTemplate;

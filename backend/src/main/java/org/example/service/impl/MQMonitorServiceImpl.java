@@ -1,6 +1,8 @@
 // 文件路径: src/main/java/org/example/service/impl/MQMonitorServiceImpl.java
 package org.example.service.impl;
 
+import org.apache.rocketmq.client.producer.DefaultMQProducer;
+import org.apache.rocketmq.common.message.Message;
 import org.apache.rocketmq.tools.admin.DefaultMQAdminExt;
 import org.example.common.Result;
 import org.example.config.RabbitMQConfig;
@@ -13,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 @Service
@@ -29,6 +32,9 @@ public class MQMonitorServiceImpl implements MQMonitorService {
 
     @Autowired(required = false)
     private DefaultMQAdminExt tdsRocketAdmin;
+
+    @Autowired(required = false)
+    private DefaultMQProducer tdsRocketProducer;
 
     @Value("${tds.mq.provider:rabbitmq}")
     private String mqProvider;
@@ -48,14 +54,21 @@ public class MQMonitorServiceImpl implements MQMonitorService {
                 queues.add(buildQueueInfo("Update 队列", RabbitMQConfig.UPDATE_QUEUE, RabbitMQConfig.UPDATE_EXCHANGE));
                 queues.add(buildQueueInfo("Delete 队列", RabbitMQConfig.DELETE_QUEUE, RabbitMQConfig.DELETE_EXCHANGE));
             }
-            // Export / Audit 仍走 RabbitMQ（批次2再迁）
-            queues.add(buildQueueInfo("Export 队列", RabbitMQConfig.EXPORT_QUEUE, RabbitMQConfig.EXPORT_EXCHANGE));
-            queues.add(buildQueueInfo("Audit 队列", RabbitMQConfig.AUDIT_QUEUE, RabbitMQConfig.AUDIT_EXCHANGE));
+            // Export / Audit（批次2 已迁 RocketMQ，按 provider 分支）
+            if (rocket) {
+                queues.add(buildRocketQueueInfo("Export 队列", RocketMQConfig.TOPIC_EXPORT, RocketMQConfig.GID_EXPORT, false));
+                queues.add(buildRocketQueueInfo("Audit 队列", RocketMQConfig.TOPIC_AUDIT, RocketMQConfig.GID_AUDIT, false));
+            } else {
+                queues.add(buildQueueInfo("Export 队列", RabbitMQConfig.EXPORT_QUEUE, RabbitMQConfig.EXPORT_EXCHANGE));
+                queues.add(buildQueueInfo("Audit 队列", RabbitMQConfig.AUDIT_QUEUE, RabbitMQConfig.AUDIT_EXCHANGE));
+            }
             if (rocket) {
                 // 死信查 %DLQ%GID Topic 体量（broker 内置，替代手工 DLX/DLQ）
                 queues.add(buildRocketQueueInfo("Insert DLQ", RocketMQConfig.dlqTopicOf(RocketMQConfig.GID_RECORD_INSERT), null, true));
                 queues.add(buildRocketQueueInfo("Update DLQ", RocketMQConfig.dlqTopicOf(RocketMQConfig.GID_RECORD_UPDATE), null, true));
                 queues.add(buildRocketQueueInfo("Delete DLQ", RocketMQConfig.dlqTopicOf(RocketMQConfig.GID_RECORD_DELETE), null, true));
+                queues.add(buildRocketQueueInfo("Export DLQ", RocketMQConfig.dlqTopicOf(RocketMQConfig.GID_EXPORT), null, true));
+                queues.add(buildRocketQueueInfo("Audit DLQ", RocketMQConfig.dlqTopicOf(RocketMQConfig.GID_AUDIT), null, true));
             } else {
                 queues.add(buildQueueInfo("Insert DLQ", RabbitMQConfig.DLQ_QUEUE, RabbitMQConfig.DLX_EXCHANGE));
                 queues.add(buildQueueInfo("Update DLQ", RabbitMQConfig.UPDATE_DLQ_QUEUE, RabbitMQConfig.UPDATE_DLX_EXCHANGE));
@@ -168,14 +181,29 @@ public class MQMonitorServiceImpl implements MQMonitorService {
 
             Map<String, Object> recordMap = (Map<String, Object>) record;
             String body = (String) recordMap.get("body");
-            String exchange = (String) recordMap.get("exchange");
-            String routingKey = (String) recordMap.get("routingKey");
-
-            if (exchange == null || routingKey == null) {
-                return Result.fail("死信记录缺少exchange或routingKey信息，无法重试");
+            if (body == null) {
+                return Result.fail("死信记录缺少消息体，无法重试");
             }
 
-            rabbitTemplate.convertAndSend(exchange, routingKey, body);
+            if ("rocketmq".equals(mqProvider)) {
+                // RocketMQ：按业务类型映射回源 Topic，重发原始 body 交由业务消费者重新处理
+                if (tdsRocketProducer == null) {
+                    return Result.fail("RocketMQ 生产者未就绪，无法重试");
+                }
+                String sourceTopic = resolveRocketSourceTopic(type);
+                if (sourceTopic == null) {
+                    return Result.fail("未知的死信类型，无法定位源 Topic: " + type);
+                }
+                tdsRocketProducer.send(new Message(sourceTopic, body.getBytes(StandardCharsets.UTF_8)));
+            } else {
+                // RabbitMQ：沿用 exchange + routingKey 重发
+                String exchange = (String) recordMap.get("exchange");
+                String routingKey = (String) recordMap.get("routingKey");
+                if (exchange == null || routingKey == null) {
+                    return Result.fail("死信记录缺少exchange或routingKey信息，无法重试");
+                }
+                rabbitTemplate.convertAndSend(exchange, routingKey, body);
+            }
 
             redisTemplate.opsForList().set(redisKey, index, null);
             List<Object> current = redisTemplate.opsForList().range(redisKey, 0, -1);
@@ -191,6 +219,18 @@ public class MQMonitorServiceImpl implements MQMonitorService {
             return Result.success("死信消息重试成功");
         } catch (Exception e) {
             return Result.fail("死信消息重试失败: " + e.getMessage());
+        }
+    }
+
+    /** 业务死信类型 → RocketMQ 源 Topic（重试即把消息重新投回源 Topic 让业务消费者再处理） */
+    private String resolveRocketSourceTopic(String type) {
+        switch (type) {
+            case "insert": return RocketMQConfig.TOPIC_RECORD_INSERT;
+            case "update": return RocketMQConfig.TOPIC_RECORD_UPDATE;
+            case "delete": return RocketMQConfig.TOPIC_RECORD_DELETE;
+            case "export": return RocketMQConfig.TOPIC_EXPORT;
+            case "audit":  return RocketMQConfig.TOPIC_AUDIT;
+            default:       return null;
         }
     }
 

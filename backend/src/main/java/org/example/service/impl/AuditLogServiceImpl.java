@@ -4,7 +4,7 @@ package org.example.service.impl;
 import org.example.common.Result;
 import org.example.entity.AuditLog;
 import org.example.mapper.AuditLogMapper;
-import org.example.mq.AuditLogMessageProducer;
+import org.example.mq.AuditLogSender;
 import org.example.service.AuditLogService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,7 +26,7 @@ public class AuditLogServiceImpl implements AuditLogService {
     private AuditLogMapper auditLogMapper;
 
     @Autowired
-    private AuditLogMessageProducer auditLogMessageProducer;
+    private AuditLogSender auditLogMessageProducer;
 
     @Override
     public void recordAuditLogAsync(AuditLog auditLog) {

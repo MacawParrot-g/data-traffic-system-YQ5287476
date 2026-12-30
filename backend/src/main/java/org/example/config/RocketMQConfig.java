@@ -37,11 +37,18 @@ public class RocketMQConfig {
     public static final String TOPIC_RECORD_DELETE = "TDM_RECORD_DELETE";
     public static final String GID_RECORD_DELETE   = "GID_TDM_RECORD_DELETE";
 
-    // 预留（第三步批次2）：
-    // public static final String TOPIC_EXPORT        = "TDM_EXPORT";
-    // public static final String GID_EXPORT          = "GID_TDM_EXPORT";
-    // public static final String TOPIC_AUDIT         = "TDM_AUDIT";
-    // public static final String GID_AUDIT           = "GID_TDM_AUDIT";
+    // 第三步批次2：export / audit
+    public static final String TOPIC_EXPORT = "TDM_EXPORT";
+    public static final String GID_EXPORT   = "GID_TDM_EXPORT";
+    public static final String TOPIC_AUDIT  = "TDM_AUDIT";
+    public static final String GID_AUDIT    = "GID_TDM_AUDIT";
+
+    // 死信监听消费组（RocketMQ 自动为每个消费组生成 %DLQ%GID_xxx 死信 Topic）
+    public static final String GID_DLQ_INSERT = "GID_TDM_DLQ_INSERT";
+    public static final String GID_DLQ_UPDATE = "GID_TDM_DLQ_UPDATE";
+    public static final String GID_DLQ_DELETE = "GID_TDM_DLQ_DELETE";
+    public static final String GID_DLQ_EXPORT = "GID_TDM_DLQ_EXPORT";
+    public static final String GID_DLQ_AUDIT  = "GID_TDM_DLQ_AUDIT";
 
     /** RocketMQ 死信 Topic 命名规则：%DLQ% + 消费组名（broker 内置，替代 RabbitMQ 手工 DLX/DLQ） */
     public static String dlqTopicOf(String consumerGroup) {
