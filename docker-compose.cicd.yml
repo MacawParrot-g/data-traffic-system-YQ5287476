@@ -92,15 +92,20 @@ services:
     image: apache/rocketmq:5.3.1
     container_name: tds-rocketmq-broker
     restart: always
-    # ---- broker.conf 完全内联在 compose 里 ----
+    # ---- broker.conf 完全内联在 compose 里；不依赖仓库文件、不依赖宿主 bind mount ----
     # 设计原则：中间件配置属于运行时环境，不进代码仓库。
-    # 启动时用 heredoc 写到容器内部 /home/rocketmq/broker.conf，绕开宿主挂载，
-    # 彻底消除"宿主同名空目录占位导致 Properties.load 抛 Is a directory"这一类坑。
-    # 若需按环境改参数（如 brokerIP1），改这段 YAML 即可，无需触碰仓库文件树。
+    # 上一版踩过的两个坑：① 覆盖 entrypoint 会跳过镜像自带 /docker-entrypoint.sh 的
+    # store/logs 目录 mkdir+chown；② apache/rocketmq 镜像未必预建 /home/rocketmq/store，
+    # named volume 首次初始化时若镜像内该路径不存在，volume 属主落回 root，
+    # 而 broker 进程默认 uid=3000 → Permission denied 崩。
+    # 修复：user: "0:0" 让容器以 root 运行，并在我们自己的启动脚本里显式 mkdir -p 兜底。
+    # 内部工具务实选择，避开 uid 变量；将来上生产可再评估非 root + ACL。
+    user: "0:0"
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         set -eu
+        mkdir -p /home/rocketmq/store /home/rocketmq/logs
         cat > /home/rocketmq/broker.conf <<'EOF'
         brokerClusterName = DefaultCluster
         brokerName = broker-a
@@ -112,17 +117,23 @@ services:
         namesrvAddr = rocketmq-namesrv:9876
         brokerIP1 = rocketmq-broker
         listenPort = 10911
+        # 显式钉死 store 路径到 named volume 挂载点：
+        # 容器以 root 运行时 user.home=/root，若不指定 broker 会把数据写进
+        # /root/store（可写层，重建即丢），这里强制指向挂载卷保证持久化。
+        storePathRootDir = /home/rocketmq/store
+        storePathCommitLog = /home/rocketmq/store/commitlog
         autoCreateTopicEnable = true
         autoCreateSubscriptionGroup = true
         EOF
         exec sh mqbroker -c /home/rocketmq/broker.conf
     environment:
+      NAMESRV_ADDR: rocketmq-namesrv:9876
       JAVA_OPT_EXT: "-Xms512m -Xmx512m -Xmn256m"
       TZ: Asia/Shanghai
     ports:
       - "10911:10911"        # remoting 端口；VIP(10909)/HA(10912) 仅走内网服务名
     volumes:
-      # 只保留 named volume：首次创建继承镜像内 uid=3000 属主，避开 bind mount 权限坑
+      # named volume 存 broker 数据；root 运行时属主不再是变量
       - rocketmq-broker-store:/home/rocketmq/store
     depends_on:
       rocketmq-namesrv:
