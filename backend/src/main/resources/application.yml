@@ -118,3 +118,23 @@ deepseek:
   api-key: ${DEEPSEEK_API_KEY:}
   base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
   model: ${DEEPSEEK_MODEL:deepseek-chat}
+
+# ===== 安全加固（CSRF / XSS / 会话 Cookie）=====
+security:
+  cookie:
+    # 上 HTTPS 后置 true（生产环境设 COOKIE_SECURE=true）；HTTP 下必须为 false，否则浏览器拒收 Cookie
+    secure: ${COOKIE_SECURE:false}
+    # Lax：挡跨站 XHR/fetch 携带 Cookie（已足够配合 Origin 校验防 CSRF）；如需更严可改 Strict
+    same-site: ${COOKIE_SAMESITE:Lax}
+  csrf:
+    enabled: ${CSRF_ENABLED:true}
+    # 额外允许的来源主机（逗号分隔），用于健康检查/内网网关等非同主机调用；留空表示仅放行与请求同主机
+    allowed-hosts: ${CSRF_ALLOWED_HOSTS:}
+  headers:
+    # CSP 首发用 Report-Only 观察是否误伤 Vue/Vite 产物内联脚本，验证无碍后置 false 转强制
+    csp-report-only: ${CSP_REPORT_ONLY:true}
+    csp: >-
+      default-src 'self'; base-uri 'none'; object-src 'none';
+      frame-ancestors 'self'; form-action 'self';
+      img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'
+    referrer-policy: ${REFERRER_POLICY:no-referrer}

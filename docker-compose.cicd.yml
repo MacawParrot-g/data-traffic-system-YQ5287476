@@ -63,6 +63,71 @@ services:
       timeout: 10s
       retries: 5
 
+  # ==================================================================
+  # RocketMQ（迁移目标，与 RabbitMQ 并行运行；回滚只需停这三件套）
+  # ==================================================================
+  rocketmq-namesrv:
+    image: apache/rocketmq:5.3.1
+    container_name: tds-rocketmq-namesrv
+    restart: always
+    command: sh mqnamesrv
+    environment:
+      JAVA_OPT_EXT: "-Xms256m -Xmx256m -Xmn128m"
+      TZ: Asia/Shanghai
+    ports:
+      - "9876:9876"          # 仅本机回环，供宿主机 mqadmin 排障
+    volumes:
+      - ./persistent-data/rocketmq/namesrv-logs:/home/rocketmq/logs
+    networks:
+      - traffic-data-system-dev-net
+    healthcheck:
+      test: ["CMD-SHELL", "sh mqadmin topicList -n localhost:9876 >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  rocketmq-broker:
+    image: apache/rocketmq:5.3.1
+    container_name: tds-rocketmq-broker
+    restart: always
+    command: sh mqbroker -c /home/rocketmq/broker.conf
+    environment:
+      JAVA_OPT_EXT: "-Xms512m -Xmx512m -Xmn256m"
+      TZ: Asia/Shanghai
+    ports:
+      - "10911:10911"        # remoting 端口；VIP(10909)/HA(10912) 仅走内网服务名
+    volumes:
+      - ./config/rocketmq/broker.conf:/home/rocketmq/broker.conf:ro
+      - ./persistent-data/rocketmq/broker-store:/home/rocketmq/store
+    depends_on:
+      rocketmq-namesrv:
+        condition: service_healthy
+    networks:
+      - traffic-data-system-dev-net
+    healthcheck:
+      test: ["CMD-SHELL", "sh mqadmin clusterList -n rocketmq-namesrv:9876 | grep -q broker-a"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 40s
+
+  rocketmq-dashboard:
+    image: apacherocketmq/rocketmq-dashboard:latest
+    container_name: tds-rocketmq-dashboard
+    restart: always
+    environment:
+      # 控制台监听 8080（容器内），避免与 backend 的 8082 概念混淆
+      JAVA_OPTS: "-Drocketmq.namesrv.addr=rocketmq-namesrv:9876 -Dserver.port=8080"
+      TZ: Asia/Shanghai
+    ports:
+      - "18080:8080"         # 宿主机访问：http://127.0.0.1:18080
+    depends_on:
+      rocketmq-broker:
+        condition: service_healthy
+    networks:
+      - traffic-data-system-dev-net
+
   backend:
     image: myapp-backend:latest
     container_name: tds-backend

@@ -3,7 +3,7 @@
     <div class="pcd-overlay" v-if="visible" @click.self="handleCancel">
       <div class="pcd-box" role="dialog" aria-modal="true">
         <div class="pcd-title">{{ title }}</div>
-        <div class="pcd-desc" v-html="desc"></div>
+        <div class="pcd-desc" v-html="safeDesc"></div>
         <input
             ref="inputRef"
             class="pcd-input"
@@ -26,7 +26,8 @@
 </template>
 
 <script setup>
-import { ref, watch, nextTick } from 'vue'
+import { ref, watch, nextTick, computed } from 'vue'
+import DOMPurify from 'dompurify'
 import { verifyPassword } from '../api/index.js'
 
 const props = defineProps({
@@ -38,6 +39,9 @@ const props = defineProps({
   },
   confirmText: { type: String, default: '验证并刷新' }
 })
+
+// desc 是对外暴露的 prop，渲染前一律经 DOMPurify 消毒，保留 <br> 换行但剥离脚本/事件，防 v-html XSS
+const safeDesc = computed(() => DOMPurify.sanitize(props.desc || '', { ALLOWED_TAGS: ['br'], ALLOWED_ATTR: [] }))
 
 const emit = defineEmits(['confirm', 'cancel'])
 

@@ -66,6 +66,9 @@ public class LoginTokenServiceImpl implements LoginTokenService {
 
     private final RedisTemplate<String, Object> kickRedisTemplate;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.example.util.CookieUtil cookieUtil;
+
     public LoginTokenServiceImpl(@Qualifier("kickRedisTemplate") RedisTemplate<String, Object> kickRedisTemplate) {
         this.kickRedisTemplate = kickRedisTemplate;
     }
@@ -486,27 +489,11 @@ public class LoginTokenServiceImpl implements LoginTokenService {
     }
 
     private void writeAuthCookie(HttpServletResponse response, String token, long maxAgeSeconds) {
-        Cookie cookie = new Cookie(COOKIE_NAME, token);
-        cookie.setHttpOnly(true);
-        cookie.setPath("/");
-        cookie.setMaxAge((int) Math.min(Integer.MAX_VALUE, Math.max(0L, maxAgeSeconds)));
-        try {
-            cookie.setAttribute("SameSite", "Lax");
-        } catch (Exception ignored) {
-        }
-        response.addCookie(cookie);
+        cookieUtil.writeAuthToken(response, token, maxAgeSeconds);
     }
 
     private void clearAuthCookie(HttpServletResponse response) {
-        Cookie cookie = new Cookie(COOKIE_NAME, "");
-        cookie.setHttpOnly(true);
-        cookie.setPath("/");
-        cookie.setMaxAge(0);
-        try {
-            cookie.setAttribute("SameSite", "Lax");
-        } catch (Exception ignored) {
-        }
-        response.addCookie(cookie);
+        cookieUtil.clearAuthToken(response);
     }
 
     private String resolveClientIp(HttpServletRequest request) {

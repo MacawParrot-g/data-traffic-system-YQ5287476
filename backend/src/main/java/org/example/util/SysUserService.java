@@ -195,6 +195,8 @@ public class SysUserService {
     private UserManageService userManageService;
     private LoginTokenService loginTokenService;
     private BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    @org.springframework.beans.factory.annotation.Autowired
+    private CookieUtil cookieUtil;
     private static final String CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String AUTH_TOKEN_PREFIX = "auth:token:";
@@ -249,11 +251,7 @@ public class SysUserService {
             }
             kickRedisTemplate.delete(AUTH_TOKEN_PREFIX + token);
         }
-        Cookie cookie = new Cookie("AUTH_TOKEN", "");
-        cookie.setHttpOnly(true);
-        cookie.setPath("/");
-        cookie.setMaxAge(0);
-        response.addCookie(cookie);
+        cookieUtil.clearAuthToken(response);
         return Result.success("已退出登录");
     }
 
