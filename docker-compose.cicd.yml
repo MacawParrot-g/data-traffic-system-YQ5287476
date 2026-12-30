@@ -92,16 +92,37 @@ services:
     image: apache/rocketmq:5.3.1
     container_name: tds-rocketmq-broker
     restart: always
-    command: sh mqbroker -c /home/rocketmq/broker.conf
+    # ---- broker.conf 完全内联在 compose 里 ----
+    # 设计原则：中间件配置属于运行时环境，不进代码仓库。
+    # 启动时用 heredoc 写到容器内部 /home/rocketmq/broker.conf，绕开宿主挂载，
+    # 彻底消除"宿主同名空目录占位导致 Properties.load 抛 Is a directory"这一类坑。
+    # 若需按环境改参数（如 brokerIP1），改这段 YAML 即可，无需触碰仓库文件树。
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        cat > /home/rocketmq/broker.conf <<'EOF'
+        brokerClusterName = DefaultCluster
+        brokerName = broker-a
+        brokerId = 0
+        deleteWhen = 04
+        fileReservedTime = 48
+        brokerRole = ASYNC_MASTER
+        flushDiskType = ASYNC_FLUSH
+        namesrvAddr = rocketmq-namesrv:9876
+        brokerIP1 = rocketmq-broker
+        listenPort = 10911
+        autoCreateTopicEnable = true
+        autoCreateSubscriptionGroup = true
+        EOF
+        exec sh mqbroker -c /home/rocketmq/broker.conf
     environment:
       JAVA_OPT_EXT: "-Xms512m -Xmx512m -Xmn256m"
       TZ: Asia/Shanghai
     ports:
       - "10911:10911"        # remoting 端口；VIP(10909)/HA(10912) 仅走内网服务名
     volumes:
-      # broker.conf 是单文件只读挂载，保留 bind mount（Jenkinsfile 已把 config/ 铺到部署目录）
-      - ./config/rocketmq/broker.conf:/home/rocketmq/broker.conf:ro
-      # store 是数据写入目录，改用 named volume：首次创建时继承镜像内声明属主（uid=3000 rocketmq）
+      # 只保留 named volume：首次创建继承镜像内 uid=3000 属主，避开 bind mount 权限坑
       - rocketmq-broker-store:/home/rocketmq/store
     depends_on:
       rocketmq-namesrv:

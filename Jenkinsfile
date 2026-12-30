@@ -103,7 +103,7 @@ pipeline {
             steps {
                 echo '>>> 准备部署目录...'
                     sh """
-                        mkdir -p ${DEPLOY_DIR}/persistent-data/{mysql,redis,rabbitmq,export,nginx-logs,rocketmq}
+                        mkdir -p ${DEPLOY_DIR}/persistent-data/{mysql,redis,rabbitmq,export,nginx-logs}
                         mkdir -p ${DEPLOY_DIR}/mysql/initsql
                         cp -f docker-compose.cicd.yml ${DEPLOY_DIR}/
                         mkdir -p ${DEPLOY_DIR}/frontend/deploy
@@ -112,10 +112,6 @@ pipeline {
                         cp -rf frontend/dist ${DEPLOY_DIR}/frontend/
                         cp -rf mysql ${DEPLOY_DIR}/ 2>/dev/null || true
                         cp -rf redis ${DEPLOY_DIR}/ 2>/dev/null || true
-                        # RocketMQ 迁移：config/ 里是 broker.conf 等运行时配置，必须显式铺到部署目录；
-                        # 否则 compose 里 ./config/rocketmq/broker.conf 源不存在 → Docker 会静默创建同名空目录占位 → broker 用 Properties.load 读它会 "Is a directory" 崩溃。
-                        mkdir -p ${DEPLOY_DIR}/config/rocketmq
-                        cp -rf config/rocketmq/. ${DEPLOY_DIR}/config/rocketmq/ 2>/dev/null || true
                           """
 
                 echo '>>> 生成 .env...'
