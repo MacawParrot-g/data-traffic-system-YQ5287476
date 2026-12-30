@@ -291,6 +291,12 @@ public class DatabaseServiceImpl implements DatabaseService, CommandLineRunner {
     }
 
     private void checkRabbitMQConnection() {
+        // rocketmq 模式下不探测 RabbitMQ：RabbitMQ 容器可能已被停掉，
+        // 这里若仍 createConnection 会反复刷"连接失败"日志，故直接跳过（软停保留冷备）。
+        if (!"rabbitmq".equals(mqProvider)) {
+            rabbitAvailable.set(false);
+            return;
+        }
         log.info("正在检测RabbitMQ连接...");
         try {
             rabbitConnectionFactory.createConnection().close();

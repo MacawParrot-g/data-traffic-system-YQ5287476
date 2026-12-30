@@ -27,7 +27,7 @@ pipeline {
 
     parameters {
         choice(name: 'DEPLOY_SCOPE', choices: ['all', 'backend', 'frontend'], description: '选择部署范围')
-        choice(name: 'MQ_PROVIDER', choices: ['rabbitmq', 'rocketmq'], description: 'record INSERT 走哪个消息队列（迁移开关；本期仅 INSERT 受影响，默认 rabbitmq 与迁移前一致）')
+        choice(name: 'MQ_PROVIDER', choices: ['rocketmq', 'rabbitmq'], description: '消息队列选型开关。五类消息(insert/update/delete/export/audit)均已迁移，默认 rocketmq；如需回滚改选 rabbitmq 重启 backend 即可（两套代码并存，互不删除）')
     }
 
     stages {

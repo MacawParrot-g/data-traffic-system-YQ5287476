@@ -5,10 +5,20 @@ import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+/**
+ * RabbitMQ 声明配置。整体用 @ConditionalOnProperty 门控：
+ * - provider=rabbitmq（默认）→ 正常装配，行为与迁移前一致；
+ * - provider=rocketmq → 本类所有 Queue/Exchange/Binding/自定义 rabbitTemplate Bean 均不创建，
+ *   RabbitAdmin 没有声明目标，RabbitMQ 容器即使被停掉也不会触发反复重连刷日志。
+ *   （MQMonitorServiceImpl 需要的 RabbitTemplate 由 Spring Boot autoconfig 兜底提供。）
+ * 这样实现了"软停保留冷备"：RabbitMQ 代码全留、随时改回 provider 回滚，但运行期不再依赖它。
+ */
 @Configuration
+@ConditionalOnProperty(name = "tds.mq.provider", havingValue = "rabbitmq", matchIfMissing = true)
 public class RabbitMQConfig {
 
     public static final String RECORD_EXCHANGE = "record.exchange";
